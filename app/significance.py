@@ -1,6 +1,5 @@
 import math
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
 
 from scipy.stats import fisher_exact, norm
 
@@ -23,7 +22,7 @@ _Z_ALPHA = norm.ppf(1 - ALPHA / 2)
 _Z_BETA = norm.ppf(POWER)
 
 
-def required_sample_size_per_group(baseline_rate: float, relative_mde: float = RELATIVE_MDE) -> Optional[int]:
+def required_sample_size_per_group(baseline_rate: float, relative_mde: float = RELATIVE_MDE) -> int | None:
     """Required users per group (power=0.8, alpha=0.05, two-sided) to detect a
     relative_mde relative uplift over baseline_rate. None if not estimable
     (baseline_rate is 0, so the target effect size is undefined)."""
@@ -34,11 +33,11 @@ def required_sample_size_per_group(baseline_rate: float, relative_mde: float = R
     if effect <= 0:
         return None
     variance = baseline_rate * (1 - baseline_rate) + target_rate * (1 - target_rate)
-    n = ((_Z_ALPHA + _Z_BETA) ** 2 * variance) / (effect ** 2)
+    n = ((_Z_ALPHA + _Z_BETA) ** 2 * variance) / (effect**2)
     return int(math.ceil(n))
 
 
-def min_detectable_effect(baseline_rate: float, users_per_group: int) -> Optional[float]:
+def min_detectable_effect(baseline_rate: float, users_per_group: int) -> float | None:
     """Smallest relative uplift over baseline_rate that users_per_group users
     in each group can detect (same power/alpha as the sample-size gate): the
     inverse of required_sample_size_per_group. None if baseline_rate is 0, a
@@ -121,7 +120,7 @@ def _rate_per_day(users: int, elapsed_days: float) -> float:
 def compute_significance(
     variant_results: list[dict],
     created_at: str,
-    now: Optional[datetime] = None,
+    now: datetime | None = None,
 ) -> dict:
     """variant_results[0] is treated as control; the rest are treatments
     compared only against it. Control is positional: whichever variant was
@@ -129,7 +128,7 @@ def compute_significance(
     control = variant_results[0]
     treatments = variant_results[1:]
 
-    elapsed = (now or datetime.now(timezone.utc)) - datetime.fromisoformat(created_at)
+    elapsed = (now or datetime.now(UTC)) - datetime.fromisoformat(created_at)
     elapsed_days = elapsed.total_seconds() / 86400
     rates_per_day = {v["name"]: _rate_per_day(v["users"], elapsed_days) for v in variant_results}
 
@@ -162,7 +161,7 @@ def compute_significance(
     tested_indices = [i for i, c in enumerate(comparisons) if c["status"] in TESTED_STATUSES]
     tested_pvalues = [comparisons[i]["p_value"] for i in tested_indices]
     adjusted = benjamini_hochberg(tested_pvalues)
-    for i, adj_p in zip(tested_indices, adjusted):
+    for i, adj_p in zip(tested_indices, adjusted, strict=True):
         comparison = comparisons[i]
         comparison["adjusted_p_value"] = adj_p
         comparison["significant"] = bool(adj_p < ALPHA)
@@ -201,16 +200,19 @@ def _compare_to_control(
     if control_users == 0 or treatment_users == 0 or required_n is None:
         if required_n is None:
             if control_users == 0:
-                reason = "the control variant has no observed users yet, so the target effect size is undefined"
+                reason = (
+                    "the control variant has no observed users yet, so the target effect size is undefined"
+                )
             elif control_conv == 0:
-                reason = "the control variant has 0 observed conversions, so the target effect size is undefined"
+                reason = (
+                    "the control variant has 0 observed conversions, so the target effect size is undefined"
+                )
             else:
                 reason = "the control variant already converts 100% of its users, so no uplift is possible"
             warnings.append(f"Cannot estimate the required sample size yet: {reason}.")
         if treatment_users == 0:
             warnings.append(
-                f"'{treatment['name']}' has no observed users yet, so it cannot be compared "
-                "with the control."
+                f"'{treatment['name']}' has no observed users yet, so it cannot be compared with the control."
             )
         days_needed, days_warning = _estimated_days_needed(
             required_n,
@@ -294,7 +296,9 @@ def _summary(comparison: dict, control: dict, treatment: dict) -> str:
     if comparison["significant"]:
         direction = "better" if treatment["conversion_rate"] > control["conversion_rate"] else "worse"
         if control["conversion_rate"] > 0:
-            relative = (treatment["conversion_rate"] - control["conversion_rate"]) / control["conversion_rate"]
+            relative = (treatment["conversion_rate"] - control["conversion_rate"]) / control[
+                "conversion_rate"
+            ]
             size = f"{relative * 100:+.0f}%"
         else:
             diff_pp = (treatment["conversion_rate"] - control["conversion_rate"]) * 100
@@ -317,21 +321,21 @@ def _summary(comparison: dict, control: dict, treatment: dict) -> str:
     return text
 
 
-def _additional_needed(required_n: Optional[int], control_users: int, treatment_users: int) -> Optional[int]:
+def _additional_needed(required_n: int | None, control_users: int, treatment_users: int) -> int | None:
     if required_n is None:
         return None
     return max(required_n - control_users, required_n - treatment_users, 0)
 
 
 def _estimated_days_needed(
-    required_n: Optional[int],
+    required_n: int | None,
     control_name: str,
     control_users: int,
     treatment_name: str,
     treatment_users: int,
     control_rate_per_day: float,
     treatment_rate_per_day: float,
-) -> tuple[Optional[float], Optional[str]]:
+) -> tuple[float | None, str | None]:
     """Days until BOTH groups reach required_n, using each group's own observed
     enrollment rate. A shared rate would misestimate the lagging group whenever
     traffic is split unevenly between variants.

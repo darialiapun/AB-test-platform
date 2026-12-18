@@ -1,7 +1,7 @@
 import math
 import os
 import tempfile
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -91,7 +91,7 @@ def test_confidence_interval_is_wald_even_when_fisher_is_selected():
     treatment = {"name": "treatment", "users": 1600, "conversions": 1596, "conversion_rate": 1596 / 1600}
     assert significance.should_use_fisher(800, 1600, 1596, 1600) is True
 
-    created_at = (datetime.now(timezone.utc) - timedelta(days=365)).isoformat()
+    created_at = (datetime.now(UTC) - timedelta(days=365)).isoformat()
     result = significance.compute_significance([control, treatment], created_at)
     comparison = result["comparisons"][0]
 
@@ -107,7 +107,7 @@ def test_benjamini_hochberg_matches_statsmodels_reference():
     p_values = [0.001, 0.02, 0.03, 0.4, 0.5, 0.75]
     adjusted = significance.benjamini_hochberg(p_values)
     _, ref_adjusted, _, _ = multipletests(p_values, method="fdr_bh")
-    for a, ref in zip(adjusted, ref_adjusted):
+    for a, ref in zip(adjusted, ref_adjusted, strict=True):
         assert abs(a - ref) < 0.001
 
 
@@ -140,7 +140,7 @@ def test_underpowered_significant_result_warns_effect_may_be_overestimated():
     # REQ-16: a significant result on an underpowered sample is a valid
     # rejection at alpha, but the observed effect size is biased upwards
     # (winner's curse) - the owner must be told so in plain words.
-    created_at = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+    created_at = (datetime.now(UTC) - timedelta(days=7)).isoformat()
     control = {"name": "control", "users": 100, "conversions": 10, "conversion_rate": 0.10}
     treatment = {"name": "treatment", "users": 100, "conversions": 40, "conversion_rate": 0.40}
     comparison = significance.compute_significance([control, treatment], created_at)["comparisons"][0]
@@ -151,7 +151,7 @@ def test_underpowered_significant_result_warns_effect_may_be_overestimated():
 
 
 def test_not_significant_underpowered_result_has_no_overestimation_warning():
-    created_at = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+    created_at = (datetime.now(UTC) - timedelta(days=7)).isoformat()
     control = {"name": "control", "users": 100, "conversions": 10, "conversion_rate": 0.10}
     treatment = {"name": "treatment", "users": 100, "conversions": 11, "conversion_rate": 0.11}
     comparison = significance.compute_significance([control, treatment], created_at)["comparisons"][0]
@@ -300,7 +300,7 @@ def test_multiple_treatments_get_bh_correction():
         assert len(ok_comparisons) == 2
         p_values = [c["p_value"] for c in ok_comparisons]
         adjusted_expected = significance.benjamini_hochberg(p_values)
-        for c, expected in zip(ok_comparisons, adjusted_expected):
+        for c, expected in zip(ok_comparisons, adjusted_expected, strict=True):
             assert abs(c["adjusted_p_value"] - expected) < 1e-9
             assert c["significant"] == (expected < 0.05)
     finally:
@@ -373,7 +373,7 @@ def test_required_sample_size_uses_20_percent_relative_mde_and_80_percent_power(
 
 
 def test_estimated_days_uses_observed_enrollment_rate():
-    created_at = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    created_at = (datetime.now(UTC) - timedelta(days=2)).isoformat()
     control = {"name": "control", "users": 20, "conversions": 2, "conversion_rate": 0.1}
     treatment = {"name": "treatment", "users": 20, "conversions": 3, "conversion_rate": 0.15}
     result = significance.compute_significance([control, treatment], created_at)
@@ -383,7 +383,7 @@ def test_estimated_days_uses_observed_enrollment_rate():
 
 
 def test_estimated_days_is_none_when_experiment_too_young_to_measure_rate():
-    created_at = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+    created_at = (datetime.now(UTC) - timedelta(minutes=5)).isoformat()
     control = {"name": "control", "users": 2000, "conversions": 200, "conversion_rate": 0.1}
     treatment = {"name": "treatment", "users": 2000, "conversions": 220, "conversion_rate": 0.11}
     result = significance.compute_significance([control, treatment], created_at)
@@ -397,8 +397,8 @@ def test_estimated_days_scales_with_actual_elapsed_time_not_pinned_to_one_day():
     control = {"name": "control", "users": 2000, "conversions": 200, "conversion_rate": 0.1}
     treatment = {"name": "treatment", "users": 2000, "conversions": 220, "conversion_rate": 0.11}
 
-    created_at_6h = (datetime.now(timezone.utc) - timedelta(hours=6)).isoformat()
-    created_at_12h = (datetime.now(timezone.utc) - timedelta(hours=12)).isoformat()
+    created_at_6h = (datetime.now(UTC) - timedelta(hours=6)).isoformat()
+    created_at_12h = (datetime.now(UTC) - timedelta(hours=12)).isoformat()
 
     days_at_6h = significance.compute_significance([control, treatment], created_at_6h)["comparisons"][0][
         "estimated_days_needed"
@@ -418,7 +418,7 @@ def test_estimated_days_uses_each_variants_own_rate_not_averaged():
     # averaged/combined rate (total_users / elapsed_days applied to both
     # groups) would silently pass every OTHER estimated_days test, because
     # they all use symmetric populations where averaged == per-variant.
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     created_at = (now - timedelta(days=2)).isoformat()
     control = {"name": "control", "users": 1000, "conversions": 100, "conversion_rate": 0.1}
     treatment = {"name": "treatment", "users": 100, "conversions": 10, "conversion_rate": 0.1}
@@ -447,7 +447,7 @@ def test_estimated_days_uses_each_variants_own_rate_not_averaged():
 
 
 def _compare(control: dict, treatment: dict, days_ago: float = 7) -> dict:
-    created_at = (datetime.now(timezone.utc) - timedelta(days=days_ago)).isoformat()
+    created_at = (datetime.now(UTC) - timedelta(days=days_ago)).isoformat()
     return significance.compute_significance([control, treatment], created_at)["comparisons"][0]
 
 
@@ -466,7 +466,12 @@ def test_min_detectable_effect_is_inverse_of_required_sample_size():
 
 def test_min_detectable_effect_reaches_platform_mde_at_required_size():
     required_n = significance.required_sample_size_per_group(0.10)
-    control = {"name": "control", "users": required_n, "conversions": round(required_n * 0.10), "conversion_rate": 0.10}
+    control = {
+        "name": "control",
+        "users": required_n,
+        "conversions": round(required_n * 0.10),
+        "conversion_rate": 0.10,
+    }
     treatment = dict(control, name="treatment")
     comparison = _compare(control, treatment)
 
@@ -512,7 +517,9 @@ def test_summary_for_not_significant_result_names_detectable_effect_and_days():
 def test_summary_for_insufficient_data_says_comparison_is_not_possible_yet():
     control = {"name": "control", "users": 100, "conversions": 10, "conversion_rate": 0.10}
     treatment = {"name": "treatment", "users": 0, "conversions": 0, "conversion_rate": 0.0}
-    assert "Not enough data to compare 'treatment' with 'control' yet" in _compare(control, treatment)["summary"]
+    assert (
+        "Not enough data to compare 'treatment' with 'control' yet" in _compare(control, treatment)["summary"]
+    )
 
 
 def test_min_detectable_effect_null_is_explained_when_too_few_users_for_any_uplift():

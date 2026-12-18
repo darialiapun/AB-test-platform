@@ -36,7 +36,9 @@ def test_simulate_is_deterministic_for_same_seed():
 
 def test_simulate_counts_match_results_endpoint():
     counts, results = run_in_fresh_db(300, {"control": 0.3, "treatment": 0.4})
-    reported = {v["name"]: {"users": v["users"], "conversions": v["conversions"]} for v in results["variants"]}
+    reported = {
+        v["name"]: {"users": v["users"], "conversions": v["conversions"]} for v in results["variants"]
+    }
     assert counts == reported
     assert sum(c["users"] for c in counts.values()) == 300
 

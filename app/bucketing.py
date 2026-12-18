@@ -3,7 +3,7 @@ import hashlib
 
 def get_bucket(user_id: str, experiment_id: str) -> int:
     """Deterministic bucket in [0, 100) derived from user_id + experiment_id."""
-    digest = hashlib.sha256(f"{user_id}:{experiment_id}".encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(f"{user_id}:{experiment_id}".encode()).hexdigest()
     return int(digest[:8], 16) % 100
 
 

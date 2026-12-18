@@ -49,7 +49,7 @@ def test_verifier_allows_checks_and_read_only_git(command):
         "make test; rm -rf tests",
         "git diff --output=app/main.py",
         "git checkout -- app/main.py",
-        "python3 -c 'open(\"app/main.py\",\"w\")'",
+        'python3 -c \'open("app/main.py","w")\'',
         "git diff $(touch x)",
     ],
 )

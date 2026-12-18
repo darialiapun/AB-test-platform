@@ -28,6 +28,7 @@ def populate_assignments(db_path: str, experiment_id: str, variant: str, count: 
 
 # --- REQ-12: direct unit tests for app.srm.detect_srm ---
 
+
 def test_detect_srm_flags_large_skew_from_configured_weights():
     variant_results = [
         {"name": "control", "users": 600, "conversions": 0, "conversion_rate": 0.0},
@@ -54,9 +55,15 @@ def test_detect_srm_not_flagged_when_observed_matches_weights_within_noise():
 
 # --- REQ-13: floor below which the test is not valid ---
 
+
 def test_detect_srm_returns_none_when_any_variant_has_too_few_users():
     variant_results = [
-        {"name": "control", "users": MIN_USERS_FOR_VALID_SRM_TEST - 1, "conversions": 0, "conversion_rate": 0.0},
+        {
+            "name": "control",
+            "users": MIN_USERS_FOR_VALID_SRM_TEST - 1,
+            "conversions": 0,
+            "conversion_rate": 0.0,
+        },
         {"name": "treatment", "users": 100, "conversions": 0, "conversion_rate": 0.0},
     ]
     weights = [50, 50]
@@ -64,6 +71,7 @@ def test_detect_srm_returns_none_when_any_variant_has_too_few_users():
 
 
 # --- API-level tests wiring REQ-12 / REQ-13 into /results ---
+
 
 def test_results_endpoint_includes_srm_when_check_srm_requested():
     client, db_path = make_client()

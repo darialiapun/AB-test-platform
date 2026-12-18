@@ -115,7 +115,9 @@ def _client(base_url: str | None) -> Iterator[httpx.Client]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument(
         "--base-url",
         help="URL of a running service; without it the demo runs on its own fresh database",

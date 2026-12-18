@@ -2,7 +2,7 @@ import os
 import sqlite3
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,7 +19,7 @@ def _bulk_seed(db_path: str, experiment_id: str, per_variant: int) -> None:
     """Seeds assignments/events with a single bulk insert, bypassing the
     storage module's one-row-per-call API. Setup speed isn't what this
     benchmark measures - only the /results call below is timed."""
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     assignment_rows = []
     event_rows = []
     for variant, conversion_rate in (("control", 0.08), ("treatment", 0.10)):

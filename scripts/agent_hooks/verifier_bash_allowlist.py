@@ -25,6 +25,9 @@ if SHELL_METACHARS.search(command):
 if "--output" in command:
     block("verifier", "git --output writes files.")
 if not any(re.fullmatch(pattern, command) for pattern in ALLOWED):
-    block("verifier", "only `make test`, `make test-perf`, `python3 -m pytest ...` and "
-          "`git diff|status|log|show` are allowed. Report problems instead of fixing them.")
+    block(
+        "verifier",
+        "only `make test`, `make test-perf`, `python3 -m pytest ...` and "
+        "`git diff|status|log|show` are allowed. Report problems instead of fixing them.",
+    )
 sys.exit(0)

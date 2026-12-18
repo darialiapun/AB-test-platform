@@ -1,8 +1,7 @@
 import json
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
 
 
 @contextmanager
@@ -57,18 +56,18 @@ def _experiment_id(numeric_id: int) -> str:
     return f"exp_{numeric_id}"
 
 
-def _numeric_id(experiment_id: str) -> Optional[int]:
+def _numeric_id(experiment_id: str) -> int | None:
     prefix = "exp_"
     if not experiment_id.startswith(prefix):
         return None
     try:
-        return int(experiment_id[len(prefix):])
+        return int(experiment_id[len(prefix) :])
     except ValueError:
         return None
 
 
 def create_experiment(db_path: str, name: str, variants: list[dict]) -> dict:
-    created_at = datetime.now(timezone.utc).isoformat()
+    created_at = datetime.now(UTC).isoformat()
     with _connect(db_path) as conn:
         cursor = conn.execute(
             "INSERT INTO experiments (name, variants, created_at, status) VALUES (?, ?, ?, ?)",
@@ -83,7 +82,7 @@ def create_experiment(db_path: str, name: str, variants: list[dict]) -> dict:
     }
 
 
-def get_experiment(db_path: str, experiment_id: str) -> Optional[dict]:
+def get_experiment(db_path: str, experiment_id: str) -> dict | None:
     numeric_id = _numeric_id(experiment_id)
     if numeric_id is None:
         return None
@@ -103,7 +102,7 @@ def get_experiment(db_path: str, experiment_id: str) -> Optional[dict]:
     }
 
 
-def get_assignment(db_path: str, experiment_id: str, user_id: str) -> Optional[str]:
+def get_assignment(db_path: str, experiment_id: str, user_id: str) -> str | None:
     with _connect(db_path) as conn:
         row = conn.execute(
             "SELECT variant FROM assignments WHERE experiment_id = ? AND user_id = ?",
@@ -113,7 +112,7 @@ def get_assignment(db_path: str, experiment_id: str, user_id: str) -> Optional[s
 
 
 def create_assignment(db_path: str, experiment_id: str, user_id: str, variant: str) -> None:
-    assigned_at = datetime.now(timezone.utc).isoformat()
+    assigned_at = datetime.now(UTC).isoformat()
     with _connect(db_path) as conn:
         conn.execute(
             "INSERT OR IGNORE INTO assignments (experiment_id, user_id, variant, assigned_at) "
@@ -123,7 +122,7 @@ def create_assignment(db_path: str, experiment_id: str, user_id: str, variant: s
 
 
 def create_event(db_path: str, experiment_id: str, user_id: str, event_type: str) -> None:
-    created_at = datetime.now(timezone.utc).isoformat()
+    created_at = datetime.now(UTC).isoformat()
     with _connect(db_path) as conn:
         conn.execute(
             "INSERT INTO events (experiment_id, user_id, event_type, created_at) VALUES (?, ?, ?, ?)",

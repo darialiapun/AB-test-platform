@@ -1,0 +1,6 @@
+# Dev-only tools (lesson 7: deterministic checks). Pinned so checks give the same result everywhere.
+-r requirements.txt
+ruff==0.17.8
+mypy==2.5.0
+hypothesis==6.177.1
+mutmut==3.10.0

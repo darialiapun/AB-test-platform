@@ -1,5 +1,3 @@
-from typing import Optional
-
 from scipy.stats import chisquare
 
 # Floor below which the chi-square goodness-of-fit approximation is not
@@ -18,7 +16,7 @@ MIN_USERS_FOR_VALID_SRM_TEST = 5
 SRM_ALPHA = 0.01
 
 
-def detect_srm(variant_results: list[dict], weights: list[int]) -> Optional[dict]:
+def detect_srm(variant_results: list[dict], weights: list[int]) -> dict | None:
     """Sample Ratio Mismatch check: compares observed per-variant user counts
     against the experiment's configured weights via a chi-square
     goodness-of-fit test.

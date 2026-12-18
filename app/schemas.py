@@ -1,5 +1,3 @@
-from typing import Optional
-
 from pydantic import BaseModel, Field
 
 
@@ -53,15 +51,15 @@ class ComparisonResult(BaseModel):
     control: str
     status: str
     summary: str
-    min_detectable_effect: Optional[float] = None
-    method: Optional[str] = None
-    p_value: Optional[float] = None
-    adjusted_p_value: Optional[float] = None
-    significant: Optional[bool] = None
-    confidence_interval: Optional[ConfidenceInterval] = None
-    required_users_per_group: Optional[int] = None
-    additional_users_needed: Optional[int] = None
-    estimated_days_needed: Optional[float] = None
+    min_detectable_effect: float | None = None
+    method: str | None = None
+    p_value: float | None = None
+    adjusted_p_value: float | None = None
+    significant: bool | None = None
+    confidence_interval: ConfidenceInterval | None = None
+    required_users_per_group: int | None = None
+    additional_users_needed: int | None = None
+    estimated_days_needed: float | None = None
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -84,5 +82,5 @@ class SrmResult(BaseModel):
 class ResultsOut(BaseModel):
     variants: list[ResultVariant]
     significance: SignificanceOut
-    srm: Optional[SrmResult] = None
-    srm_warning: Optional[str] = None
+    srm: SrmResult | None = None
+    srm_warning: str | None = None
