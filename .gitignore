@@ -9,6 +9,7 @@ venv/
 !.claude/skills/
 .claude/skills/*
 !.claude/skills/ears-tdd-requirement/
+!.claude/skills/testing-docs/
 !.claude/agents/
 .env
 .hypothesis/

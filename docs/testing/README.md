@@ -1,0 +1,74 @@
+# Стратегия тестирования
+
+Что проверяется, чем, когда это запускать и чего мы сознательно не проверяем. Источник истины по поведению — `spec.md`; здесь — как мы убеждаемся, что код ему соответствует.
+
+## Главный риск и как он закрыт
+
+Платформа отвечает на вопрос «стало ли лучше». Худшая ошибка — **уверенно сказать неправду**: «значимо», когда эффекта нет, или неверный p-value. Упавший сервис заметят сразу, а неверную статистику — нет. Поэтому:
+
+- каждая статистическая формула сверяется с **независимым эталоном** (`scipy.stats`, `statsmodels`), а не сама с собой;
+- A/A-сценарий имитатора (эффекта нет) обязан дать «не значимо», A/B (эффект есть) — «значимо» (`tests/test_simulator.py`);
+- любое поле, которое не удалось посчитать (`null`), обязано быть объяснено в `warnings` — это проверяется и примерами, и на случайных экспериментах (Hypothesis).
+
+## Слои проверок
+
+| Слой | Где | Что ловит | Когда запускать | Время |
+|---|---|---|---|---|
+| Примеры (unit + API) | `tests/test_significance.py`, `test_srm.py`, `test_bucketing.py`, `test_experiments.py` | Конкретные случаи из требований REQ-1…18 и граничные случаи (0 пользователей, 0% и 100% конверсии, один вариант) | Всегда: `make test` | ~1 мин вместе со всем ниже |
+| Сверка с эталоном | там же, функции `*_matches_*_reference` | Ошибку в формуле z-test, Фишера, BH, Wald CI, хи-квадрат | `make test` | — |
+| Сквозной сценарий | `tests/test_simulator.py` | Что вся цепочка (создать → вариант → событие → результат) даёт верный вывод на 10 000 пользователей | `make test` | ~30 с |
+| Свойства (Hypothesis) | `tests/test_properties.py` | Ошибки на входах, которые мы не придумали: бакет вне 0–99, p-value вне [0, 1], BH уменьшает p-value, необъяснённый `null` | `make test` | — |
+| Находки мутационного тестирования | `tests/test_mutation_findings.py` | Места, где код можно было сломать незаметно (у каждого теста в комментарии — какой мутант он убивает) | `make test` | — |
+| Хуки ролей агентов | `tests/test_agent_hooks.py` | Что `verifier` не может менять файлы, а `implementer` — коммитить и ставить пакеты | `make test` | — |
+| Сканер секретов | `tests/test_check_secrets.py` | Токены и `.env` в коммите; ложные срабатывания на обычном коде | `make test` | — |
+| Проверка зависимостей | `tests/test_check_dependencies.py` | Незакреплённую зависимость, пакет не из списка `APPROVED`, имя, похожее на популярный пакет (typosquatting) | `make test` | — |
+| Линтер и типы | `make lint`, `make typecheck` | Неиспользуемый код, необработанный `None`, несовпадение типов | `make check`, CI | ~10 с |
+| Поддерживаемость | `make mi` (`scripts/check_maintainability.py`, тесты `tests/test_check_maintainability.py`) | Файл, который стал слишком сложным для чтения: индекс поддерживаемости radon ниже 20 (ниже ранга A). Сейчас минимум — `app/significance.py`, 33.4 | `make check`, CI | ~2 с |
+| Песочница | `make sandbox-test`, `make sandbox-probe` (`scripts/sandbox.sh`, `sandbox/probe.py`) | Тест или код агента, которому нужна сеть или запись в репозиторий; утечку из самой песочницы | Перед запуском кода, который написал агент; после изменений в `sandbox/` | ~2–3 мин |
+| Порядок и повторяемость | `make test-determinism` | Тесты, зависящие от порядка или от случайности | После изменений в тестах или фикстурах | ~3 мин |
+| Безопасность | `make security` | Незакреплённые и неодобренные зависимости, уязвимые зависимости, опасный код, секреты в репозитории | CI | ~30 с |
+| Контейнер | `make docker-smoke` (`scripts/docker_smoke.sh`) | Образ не собирается, сервис не стартует в контейнере, основной сценарий не проходит по HTTP, процесс работает от root | CI (отдельная задача `docker`) | ~2 мин |
+| Нагрузка | `make test-perf` (`tests/test_performance.py`) | `/results` медленнее 5 с на 50 000 событий (REQ-11) | Только если трогали `/results` или `app/storage.py` | ~1 мин |
+| Мутационное | `python3 -m mutmut run` | Слабые тесты: изменение кода, которое ни один тест не замечает | После новой логики в статистике или бакетинге | ~15 мин |
+
+CI (`.github/workflows/ci.yml`) запускает `lint`, `typecheck`, `test`, `mi`, `security` и `docker-smoke` на каждый push и pull request; в `main` попадает только код с зелёными обязательными проверками (ruleset на GitHub: обязательна задача `check`; задачу `docker` владелец может сделать обязательной в Settings → Rules).
+
+## Требования → тесты
+
+| Требование | Тесты |
+|---|---|
+| REQ-1, REQ-7 — контроль = первый вариант в порядке создания | `test_variant_order_is_creation_order_not_alphabetical_or_by_volume` |
+| REQ-2 — MDE 20%, power 0.80 | `test_required_sample_size_uses_20_percent_relative_mde_and_80_percent_power`, `test_required_sample_size_shrinks_when_looking_for_a_bigger_effect` (свойство) |
+| REQ-3 — CI всегда Wald | `test_confidence_interval_is_wald_even_when_fisher_is_selected`, `test_wald_interval_matches_statsmodels` |
+| REQ-4 — темп набора по каждому варианту | `test_estimated_days_uses_each_variants_own_rate_not_averaged`, `test_estimated_days_uses_observed_enrollment_rate` |
+| REQ-5 — предупреждение о 0% конверсии | `test_zero_conversion_variant_does_not_crash_and_warns` |
+| REQ-6 — контроль с 0 пользователей, 0% или 100% → `insufficient_data` | `test_control_with_zero_users_warns_with_reason_not_silently`, `test_control_with_users_but_zero_conversions_is_insufficient_data`, `test_control_with_full_conversion_is_insufficient_data_with_correct_reason` |
+| REQ-8 — темп не измерим → `estimated_days_needed = null` с причиной | `test_estimated_days_is_none_when_experiment_too_young_to_measure_rate` |
+| REQ-9 — статистика без округления | `test_api_returns_statistics_without_rounding` |
+| REQ-10 — семья BH = `ok` + `underpowered` | `test_bh_family_includes_underpowered_and_excludes_insufficient_data`, `test_multiple_treatments_get_bh_correction`, `test_benjamini_hochberg_matches_statsmodels_reference` |
+| REQ-11 — `/results` быстрее 5 с | `tests/test_performance.py` (`make test-perf`) |
+| REQ-12 — SRM по запросу | `test_detect_srm_flags_large_skew_from_configured_weights`, `test_detect_srm_not_flagged_when_observed_matches_weights_within_noise`, `test_results_endpoint_includes_srm_when_check_srm_requested`, `test_results_endpoint_omits_srm_by_default` |
+| REQ-13 — SRM на малых данных → `null` с причиной | `test_results_endpoint_srm_null_with_warning_when_insufficient_data`, `test_detect_srm_returns_none_when_any_variant_has_too_few_users` |
+| REQ-14 — меньше двух вариантов → 400 | `test_create_experiment_rejects_fewer_than_two_variants`, `test_single_variant_experiment_rejected_at_creation` |
+| REQ-15 — `/health` | `test_health_endpoint_returns_ok` |
+| REQ-16 — `underpowered` | `test_underpowered_comparison_still_reports_p_value_and_required_size`, `test_underpowered_significant_result_warns_effect_may_be_overestimated`, `test_not_significant_underpowered_result_has_no_overestimation_warning` |
+| REQ-17 — `min_detectable_effect` | `test_min_detectable_effect_*`, `test_min_detectable_effect_is_the_inverse_of_required_sample_size` (свойство) |
+| REQ-18 — `summary` | `test_summary_*`, `test_summary_sentences_are_exact` |
+| `spec.md` §6.1 — бакетинг стабилен и соответствует весам | `test_same_user_gets_same_variant_on_repeated_requests`, `test_split_of_10000_users_matches_configured_weights`, `test_bucket_is_in_range_and_deterministic` (свойство) |
+
+## Как добавить проверку
+
+Документ поддерживает скилл `testing-docs` (`.claude/skills/testing-docs/SKILL.md`): он собирает реальные имена тестов и проверки, обновляет карту и проверяет, что каждый названный тест существует.
+
+1. Изменение поведения — через скилл `ears-tdd-requirement`: требование REQ-N в `spec.md`, Дано/Когда/Тогда, потом тест.
+2. Тест сначала должен **упасть по ожидаемой причине**, текст падения записываем в `CONTEXT.md`. Если тест проверяет уже существующее поведение (как после mutmut), красное состояние показываем на сломанной версии кода: временно портим код, видим падение, возвращаем.
+3. Новая формула — вместе с тестом против эталонной библиотеки с точностью 0.001.
+4. Ослаблять или удалять существующий тест без явной причины нельзя — `verifier` такое изменение отклоняет.
+
+## Чего сознательно не проверяем
+
+- **Параллельные запросы.** SQLite и один владелец; гонки при одновременной записи событий не тестируются.
+- **Реальную скорость на чужом железе.** Порог perf-теста (5 с) взят с запасом над целью 2–3 с, чтобы тест не падал на медленной машине; он не входит в `make test`.
+- **Хуки ролей в живой сессии.** Тесты проверяют сами скрипты; срабатывают ли хуки, зависит от Claude Code (в терминале — да, в сессии через bb — нет, см. `docs/agent-roles.md`).
+- **Статистическую мощность самих тестов.** A/A и A/B сценарии используют фиксированный seed: они доказывают, что этот прогон даёт верный вывод, а не что доля ложных срабатываний равна ровно 5%.
+- **Эквивалентные мутанты.** ~45 выживших мутантов не меняют поведение (например, `>` → `>=` там, где равенство невозможно); тестов на них нет и быть не может.

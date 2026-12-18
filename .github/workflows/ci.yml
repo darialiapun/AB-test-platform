@@ -1,4 +1,5 @@
-# The same gate as `make check` locally: ruff, mypy --strict, the test suite.
+# The same gate as `make check` locally (ruff, mypy --strict, tests, maintainability index),
+# plus make security (dependency names, Bandit, pip-audit, secret scan) and the Docker smoke test.
 # The perf test and mutmut are deliberately left out (see AGENTS.md, «Проверки»).
 name: CI
 
@@ -29,3 +30,12 @@ jobs:
       - run: make lint
       - run: make typecheck
       - run: make test
+      - run: make mi
+      - run: make security
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: make docker-smoke

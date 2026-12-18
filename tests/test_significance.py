@@ -211,6 +211,31 @@ def test_api_computes_significance_with_enough_data():
         os.remove(db_path)
 
 
+def test_api_returns_statistics_without_rounding():
+    # REQ-9: p_value, adjusted_p_value, confidence_interval and conversion_rate
+    # reach the client exactly as computed - the API layer rounds nothing.
+    client, db_path = make_client()
+    try:
+        experiment_id, variants = create_experiment(
+            client, [{"name": "control", "weight": 50}, {"name": "treatment", "weight": 50}]
+        )
+        populate(client, experiment_id, variants, "control", 300, 100)
+        populate(client, experiment_id, variants, "treatment", 300, 133)
+        body = client.get(f"/experiments/{experiment_id}/results").json()
+        comparison = body["significance"]["comparisons"][0]
+
+        # The functions are checked against scipy/statsmodels elsewhere; here: exact equality.
+        p_value = significance.two_proportion_ztest(100, 300, 133, 300)
+        lower, upper = significance.wald_confidence_interval(100, 300, 133, 300)
+        assert comparison["method"] == "z-test"
+        assert comparison["p_value"] == p_value
+        assert comparison["adjusted_p_value"] == p_value  # a single comparison: BH leaves it as is
+        assert comparison["confidence_interval"] == {"lower": lower, "upper": upper}
+        assert body["variants"][0]["conversion_rate"] == 100 / 300
+    finally:
+        os.remove(db_path)
+
+
 def test_zero_conversion_variant_does_not_crash_and_warns():
     client, db_path = make_client()
     try:

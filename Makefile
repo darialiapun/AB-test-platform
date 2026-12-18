@@ -1,10 +1,22 @@
-.PHONY: install install-dev lint typecheck check test test-determinism test-perf run demo
+.PHONY: install install-dev install-hooks security docker-build docker-run docker-smoke sandbox-test sandbox-probe mi lint typecheck check test test-determinism test-perf run demo
 
 install:
 	python3 -m pip install -r requirements.txt
 
 install-dev:
 	python3 -m pip install -r requirements-dev.txt
+
+# Lesson 9/12: git runs scripts/git-hooks/pre-commit before every commit (secret scan).
+install-hooks:
+	git config core.hooksPath scripts/git-hooks
+
+# Lesson 9/12: code scan (Bandit), known vulnerabilities in dependencies (pip-audit),
+# secrets in every tracked file. pip-audit needs network access.
+security:
+	python3 scripts/check_dependencies.py
+	python3 -m bandit -r app demo scripts -q
+	python3 -m pip_audit -r requirements.txt -r requirements-dev.txt
+	python3 scripts/check_secrets.py --all
 
 lint:
 	python3 -m ruff check .
@@ -13,10 +25,14 @@ lint:
 typecheck:
 	python3 -m mypy
 
-check: lint typecheck test
+check: lint typecheck test mi
 
 test:
 	python3 -m pytest -m "not perf"
+
+# Lesson 9: radon maintainability index, every file must stay at rank A (MI >= 20).
+mi:
+	python3 scripts/check_maintainability.py
 
 # Lesson 7: the same suite three times - twice in a row and once in reverse order.
 test-determinism:
@@ -34,3 +50,22 @@ SCENARIO ?= small-business
 
 demo:
 	python3 -m demo.simulate --scenario $(SCENARIO)
+
+# Container: the service with its SQLite file on the ab-data volume.
+docker-build:
+	docker build -t ab-test-platform .
+
+docker-run: docker-build
+	docker run --rm -p 8000:8000 -v ab-data:/data ab-test-platform
+
+# Build, start, walk the main scenario over HTTP, stop. Runs in CI.
+docker-smoke:
+	sh scripts/docker_smoke.sh
+
+# Lessons 10/12: run the suite inside the agent sandbox (no network, read-only repo, non-root),
+# and prove the sandbox walls hold.
+sandbox-test:
+	sh scripts/sandbox.sh python3 -m pytest -q -m "not perf" -p no:cacheprovider
+
+sandbox-probe:
+	sh scripts/sandbox.sh python3 sandbox/probe.py

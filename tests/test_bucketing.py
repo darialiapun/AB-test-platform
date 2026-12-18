@@ -41,3 +41,23 @@ def test_same_user_gets_same_variant_on_repeated_requests():
         assert len(variants_seen) == 1
     finally:
         os.remove(db_path)
+
+
+def test_split_of_10000_users_matches_configured_weights():
+    # spec.md §6.1 and §8: the real split over many users matches the weights.
+    # Bucketing is a hash, not a random draw, so the counts are fixed for these ids;
+    # the tolerance (1.5 percentage points) is what a fair split of 10 000 users stays within.
+    from collections import Counter
+
+    from app.bucketing import assign_variant
+
+    variants = [
+        {"name": "control", "weight": 70},
+        {"name": "a", "weight": 20},
+        {"name": "b", "weight": 10},
+    ]
+    counts = Counter(assign_variant(variants, f"user_{i}", "exp_1") for i in range(10_000))
+
+    for variant in variants:
+        share = counts[variant["name"]] / 10_000
+        assert abs(share - variant["weight"] / 100) < 0.015, (variant["name"], share)

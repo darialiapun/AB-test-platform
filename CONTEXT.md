@@ -1,5 +1,98 @@
 # Контекст сессий
 
+## 2026-12-18: AI-ревью ветки (занятие 12) и исправления
+
+**Как:** скилл `code-review` по `origin/main...HEAD` — два субагента параллельно: «стандарты» (AGENTS.md + базовые запахи кода по Фаулеру) и «спецификация» (обещания `docs/security.md`, `docs/testing/`, README, `spec.md`).
+
+**Найдено и исправлено (red → green):**
+- Сканер секретов пропускал файлы с не-ASCII именами: git по умолчанию экранирует их (`"\320\272..."`), в режиме `--all` файл не открывался и молча считался пустым, в `--staged` хук падал. Тест `test_non_ascii_file_names_are_scanned_in_all_and_staged_modes` упал: `AssertionError: ('--all', '')`. Исправлено чтением путей через `git ... -z`.
+- Сканер секретов без аргументов или с опечаткой в пути выходил с 0: `assert 0 == 2` в двух новых тестах → теперь код 2 и «usage» / «cannot read».
+- `make mi` с несуществующей папкой печатал «OK: 0 files»: `assert 0 == 2` → теперь код 2 и «no Python files».
+- smoke-тест Docker: `trap` до запуска контейнера, порт только на `127.0.0.1`, логи контейнера при ошибке, проверка, что `significance` не `null`, uid проверяется у процесса PID 1. Красный прогон без `USER abtest`: `Docker smoke test failed: the service runs as root inside the container`.
+- Проба песочницы проверяет сеть и по имени, и по IP (`1.1.1.1`), а не только DNS; `sandbox.sh` переходит в корень репозитория.
+- `pip-audit` теперь проверяет и `requirements-dev.txt` (так было написано в `docs/security.md`, но не делалось).
+- `spec.md` REQ-9: вместо «отдельный тест не предлагается» — ссылка на новый тест; описания `make check` и CI в AGENTS.md, README, project-card дополнены `make mi`; формулировка «в `main` только с зелёным CI» уточнена: обязательна задача `check`, `docker` — пока нет.
+
+**Не исправлено (суждения ревью, оставлены сознательно):** одинаковая форма `main()` у двух сканеров (две копии по 6 строк — дешевле, чем общий модуль); `scripts/` не проверяется mypy; у пробы песочницы стена «не root» не показана красной отдельно (пользователь `agent` задан в `sandbox/Dockerfile`); pytest попадает в продовый образ, потому что стоит в `requirements.txt`.
+
+Итог: `make test` 158 passed, `make security`, `make docker-smoke`, `make sandbox-probe` зелёные.
+
+## 2026-12-18: занятие 9 — два агента параллельно в git worktree; песочница агента (занятия 10, 12)
+
+**Оркестрация.** Две независимые задачи отданы двум субагентам одновременно, каждому в свой worktree (записи A и B ниже): A — индекс поддерживаемости (`make mi`), B — проверка зависимостей на typosquatting. Оба работали около 1–2 минут параллельно, оркестратор в это время писал скилл `testing-docs` и песочницу.
+
+**Что пошло не так (урок занятия 9 на практике):**
+- worktree создались от `main` (`6901e19`), а работа последних часов была в ещё не слитых ветках (`security-checks` → `testing-docs` → `docker`). Агент B сам заметил, что нет `make security` и `docs/security.md`, и перемотал свою ветку на `docker`; агент A работал на старой базе.
+- У агента A коммит отклонил pre-commit хук: `core.hooksPath` общий для всех worktree, а `scripts/check_secrets.py` в старой базе ещё не было — `can't open file '.../scripts/check_secrets.py': [Errno 2] No such file or directory`. Агент не стал обходить хук через `--no-verify` и вернул изменения в индексе.
+- Слияние: ветка B влилась автоматически; изменения A наложены как патч (`git apply --3way`) с конфликтами в `Makefile` (`.PHONY`), `requirements-dev.txt` и `CONTEXT.md` — обе стороны сохранены вручную.
+- Вывод записан в `AGENTS.md` («Параллельная работа»): проверять базу worktree и резать задачи по непересекающимся файлам.
+
+**Песочница агента.** `scripts/sandbox.sh` + `sandbox/Dockerfile`: `--network none`, репозиторий `:ro`, `--read-only` + tmpfs `/tmp`, `--cap-drop ALL`, `no-new-privileges`, `--memory 2g`, `--pids-limit 256`, пользователь uid 1000. `make sandbox-test`, `make sandbox-probe`.
+- Red: `SANDBOX_NETWORK=bridge make sandbox-probe` → `Sandbox is leaking: network: reached pypi.org:443` (запись в репозиторий не прошла и так — файл не появился).
+- Green: `Sandbox holds: no network, repository read-only, not root.`; весь набор внутри песочницы — `140 passed` (до слияния веток агентов); после слияния и правок по ревью — `158 passed`.
+
+**Модель угроз для агентов** — раздел в `docs/security.md`: непрямые промпт-инъекции, MCP (`context7`, чек-лист подключения), усталость от подтверждений, самоотключение защит, чужой код, slopsquatting.
+
+## 2026-12-18: индекс поддерживаемости (занятие 9, агент в worktree A)
+
+**Что сделано:** `scripts/check_maintainability.py` считает radon MI (`mi_visit`, `mi_rank`) для всех `.py` в `app/`, `demo/`, `scripts/` (пустые `__init__.py` пропускаются), печатает таблицу «file MI rank» по возрастанию MI и выходит с кодом 1, если у файла MI < 20. Порог 20 — граница ранга A у radon (A ≥ 20, B 10–19, C < 10): любой файл, сползший в B, — сигнал. Опция `--min` и пути в аргументах — для тестов. `make mi` добавлен в `make check`; `radon==6.0.1` закреплён в `requirements-dev.txt`. Тесты — `tests/test_check_maintainability.py` (3).
+
+**Таблица MI (самые низкие):** `app/significance.py` 33.4, `app/schemas.py` 41.7, `app/storage.py` 45.4, `app/main.py` 47.4, `demo/simulate.py` 60.0; все 11 файлов — ранг A, запас до порога ~13 пунктов.
+
+**Red → green:** тесты написаны против заглушки (`main()` возвращает 0 и ничего не печатает) — 3 failed:
+- `AssertionError: assert 'simple.py' in ''` (простой файл не попал в таблицу);
+- `assert 0 == 1` (при `--min 101` скрипт не упал);
+- `AssertionError: assert 'app/significance.py' in ''` (репозиторий не измерен).
+
+После реализации — 3 passed.
+## 2026-12-18: проверка зависимостей на typosquatting (занятия 9–10, агент в worktree B)
+
+**Что сделано:** `scripts/check_dependencies.py` разбирает `requirements.txt` и `requirements-dev.txt` (комментарии, пустые строки и `-r` пропускает; extras вроде `uvicorn[standard]` и версии отрезает; имена нормализует по PEP 503) и требует: каждая зависимость закреплена через `==` и есть в явном списке `APPROVED`. Имя не из списка, но на расстоянии Дамерау–Левенштейна ≤ 2 от одобренного или очень популярного пакета (requests, numpy, pandas, django, flask, urllib3, setuptools, pydantic), помечается «looks like '<name>' — possible typosquatting». Расстояние реализовано вручную, без новых зависимостей. Запускается первой строкой `make security`; `radon` внесён в `APPROVED` заранее под параллельную ветку. Тесты — `tests/test_check_dependencies.py` (11). Строка в `docs/security.md` и в таблице слоёв `docs/testing/README.md`.
+
+**Red → green:** тесты написаны против заглушки, которая не находит проблем: 7 failed, 4 passed (чистый файл, extras/комментарии, нормализация `pip_audit`, файлы репозитория проходят и на заглушке). Дословно: `assert 0 == 1` / `+  where 0 = len([])` для `reqeusts==2.0`, `fastapi-utils==1.0`, `scipy>=1.0`; `IndexError: list index out of range` для номера строки; `AssertionError: assert 0 == 1` (код возврата CLI 0 вместо 1). С реализацией: `11 passed`.
+
+**Открытые вопросы:** транзитивные зависимости список не проверяет — только прямые.
+
+## 2026-12-18: Docker-образ и smoke-тест в CI
+
+**Что сделано:** `Dockerfile` (python:3.12-slim, зависимости отдельным слоем, пользователь `abtest` uid 1000, база SQLite в томе `/data` через `AB_TEST_DB_PATH`, HEALTHCHECK на `/health`), `.dockerignore` (в образ попадают только `requirements.txt` и `app/`). `make docker-build`, `make docker-run`, `make docker-smoke`. `scripts/docker_smoke.sh` собирает образ, запускает контейнер и проходит основной сценарий по HTTP: health → создать эксперимент → вариант → событие → результаты; проверяет, что процесс не root. В CI — отдельная задача `docker`. Образ ~780 МБ (scipy, statsmodels).
+
+**Red → green:** с удалённой строкой `USER abtest` smoke-тест прошёл сценарий и упал на проверке пользователя (`+ '[' 0 '!=' 0 ']'`, контейнер работал от root); сообщение сделано явным («the service runs as root inside the container»). С настоящим Dockerfile: `Docker smoke test passed: ab-test-platform:smoke serves the main scenario on port 8765`.
+
+**Открытые вопросы:** задача `docker` в CI пока не обязательная в ruleset (обязательна только `check`); владелец может добавить её в Settings → Rules. Базовый образ закреплён тегом, а не digest.
+
+## 2026-12-18: стратегия тестирования `docs/testing/` (занятие 11)
+
+**Что сделано:** `docs/testing/README.md` — главный риск (уверенно сказать неправду о значимости) и чем он закрыт, таблица слоёв проверок (что ловит, когда запускать, сколько идёт), карта «требование → тесты» для REQ-1…18 и §6.1, порядок добавления проверки, что сознательно не проверяем.
+
+**Находки при составлении карты — два требования не были покрыты тестами:**
+- `spec.md` §6.1/§8 и README обещали тест «распределение по вариантам совпадает с весами», но в `tests/test_bucketing.py` был только тест стабильности. Добавлен `test_split_of_10000_users_matches_configured_weights` (70/20/10, допуск 1.5 п.п.).
+- REQ-9 (статистика без округления) — API-тест проверял только типы полей. Добавлен `test_api_returns_statistics_without_rounding` (ответ API равен прямому расчёту значение в значение).
+
+**Red → green:** оба теста проверяют существующее поведение, поэтому на настоящем коде сразу зелёные; красное показано на временно сломанном коде (возвращён, `git diff app/` пуст):
+- `% 100` → `% 80` в `get_bucket`: `AssertionError: ('control', 0.8751)`.
+- `"p_value": round(p_value, 4)`: `assert 0.0057 == 0.005705241226001245`.
+
+Итог: `make test` 140 passed.
+
+## 2026-12-18: CI и безопасность (занятия 9, 12)
+
+**CI:** `.github/workflows/ci.yml` — на каждый push в `main` и pull request: `make install-dev`, `make lint`, `make typecheck`, `make test`, `make security`. Первый прогон (коммит `6901e19`) зелёный. На GitHub включён ruleset для `main` (владелец): обязательная проверка `check` на свежей версии ветки, запрет force push и удаления. Дальше работа идёт ветками через PR.
+
+**Безопасность:**
+- Прямые зависимости закреплены по версиям (`requirements.txt`), Bandit и pip-audit — в `requirements-dev.txt`.
+- `make security` = Bandit по `app/ demo/ scripts/` + `pip-audit -r requirements.txt` + `scripts/check_secrets.py --all`.
+- `scripts/check_secrets.py` ищет известные форматы токенов (GitHub, AWS, Anthropic, Slack, приватные ключи) и файлы-секреты (`.env*`, `*.pem`, `id_rsa`; `.env.example` разрешён). `make install-hooks` ставит его pre-commit хуком (`core.hooksPath = scripts/git-hooks`), CI гоняет по всем файлам.
+- `docs/security.md` — модель угроз, подавленные находки, сознательные пробелы (нет аутентификации и rate limiting).
+
+**Red → green:**
+- Bandit до изменений: 1 находка, `B311 ... Standard pseudo-random generators are not suitable for security/cryptographic purposes`, `demo/simulate.py:80` — генератор с seed для воспроизводимого демо, подавлен с причиной. После добавления сканера Bandit нашёл в нём `B404`, `B603`, `B607` (subprocess) — запуск `git` списком аргументов без shell, подавлены с причиной.
+- pip-audit: `No known vulnerabilities found` — красного прогона не было, уязвимостей в зависимостях на сегодня нет.
+- `tests/test_check_secrets.py` против заглушки: 13 failed (например, `Right contains one more item: 'line 1: GitHub classic token'`, `.env` не запрещён); 11 прошли сразу — это проверки «обычный код не флагается» и «в репозитории секретов нет», заглушка их выполняет тривиально. После реализации — 24 passed.
+- Живая проверка хука: первая попытка прошла мимо — песочница не дала записать `core.hooksPath` в `.git/config`, и два пробных коммита с поддельным токеном и `.env.local` создались (локально, не запушены, удалены `git reset`). После установки `core.hooksPath` вне песочницы оба коммита заблокированы: `Commit blocked: possible secrets found. leak_probe.py: line 1: GitHub classic token` и `.env.local: file that holds secrets must not be committed`.
+
+**Открытые вопросы:** хук нужно включить один раз после клонирования (`make install-hooks`) — git не переносит настройку хуков вместе с репозиторием; CI страхует.
+
 ## 2026-12-18: занятие 7 — детерминированные проверки (ruff, mypy, Hypothesis, порядок тестов, mutmut)
 
 **Что сделано:** четыре сенсора поверх тестов, все детерминированные (одинаковый вход → одинаковый ответ), инструменты закреплены по версиям в `requirements-dev.txt` (`make install-dev`).

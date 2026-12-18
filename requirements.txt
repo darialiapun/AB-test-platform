@@ -1,6 +1,8 @@
-fastapi
-uvicorn[standard]
-pytest
-httpx
-scipy
-statsmodels
+# Pinned so every install (local, CI) gets the versions the tests ran on;
+# pip-audit (make security) checks them for known vulnerabilities.
+fastapi==0.142.2
+uvicorn[standard]==0.54.0
+pytest==9.1.1
+httpx==0.28.1
+scipy==1.18.1
+statsmodels==0.15.0

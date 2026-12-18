@@ -77,7 +77,8 @@ def simulate(
 ) -> dict[str, dict[str, int]]:
     """Users u0..u{n-1} get a variant from the platform and convert with
     probability rates[variant]. Returns {variant: {"users": .., "conversions": ..}}."""
-    rng = random.Random(seed)
+    # Seeded on purpose: the demo must be reproducible, not unpredictable (not used for security).
+    rng = random.Random(seed)  # nosec B311
     counts = {name: {"users": 0, "conversions": 0} for name in rates}
     for i in range(n_users):
         user_id = f"u{i}"
