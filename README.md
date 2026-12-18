@@ -36,6 +36,8 @@ The full contract with request/response examples is in [spec.md](spec.md#3-ко�
 make install   # python3 -m pip install -r requirements.txt
 make test      # full test suite (excluding the perf test)
 make check     # ruff + mypy --strict + tests (needs make install-dev)
+make security  # Bandit, pip-audit, secret scan
+make install-hooks  # pre-commit hook that blocks committing tokens and .env
 make run       # run locally (uvicorn, --reload)
 ```
 
@@ -63,7 +65,7 @@ In the small-business run the true uplift is +80%, the platform sees +102% — e
 
 ## How it is verified
 
-115 tests: 114 in `make test`, plus a separate load test (`make test-perf`), which is excluded from the regular run so as not to make it flaky. The statistical formulas are checked against reference libraries — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — to within 0.001.
+139 tests: 138 in `make test`, plus a separate load test (`make test-perf`), which is excluded from the regular run so as not to make it flaky. The statistical formulas are checked against reference libraries — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — to within 0.001.
 
 Deterministic checks on top of the tests:
 
@@ -71,18 +73,23 @@ Deterministic checks on top of the tests:
 * Property-based tests (`tests/test_properties.py`, Hypothesis in derandomized mode): bucketing stays in 0–99 and is stable, p-values are in [0, 1], the BH correction never lowers a p-value, and so on.
 * `make test-determinism` — the suite twice in a row and once in reverse order, to catch order-dependent tests.
 * Mutation testing (`python3 -m mutmut run`, about 15 minutes) over the statistics and bucketing code: of 705 mutants, 656 are killed by the suite, and 4 more by a test added after the last run; the remaining survivors are equivalent mutations (for example `>` → `>=` where equality cannot happen). Gaps it found are closed by `tests/test_mutation_findings.py`.
+* `make security` — Bandit (code), pip-audit (known vulnerabilities in the pinned dependencies) and a secret scan of every tracked file; the same scanner runs as a pre-commit hook. Threat model and known gaps: [docs/security.md](docs/security.md).
+
+CI (GitHub Actions) runs lint, typecheck, tests and `make security` on every push and pull request; `main` accepts only commits with a green CI.
 
 Every behaviour is formalised as an EARS requirement (REQ-1…18; Ubiquitous / Event-driven / Unwanted behaviour / Optional feature templates) with Gherkin acceptance criteria in [spec.md §3.2](spec.md), and decisions with a non-trivial rationale have separate ADRs in [docs/adr/](docs/adr/) (for example, why the confidence interval is always computed with the Wald method, even when Fisher's test is chosen for the p-value).
 
 ## Tech stack
 
-FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · ruff · mypy · mutmut
+FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · ruff · mypy · mutmut · Bandit · pip-audit · GitHub Actions
 
 ## Documentation (in Russian)
 
 - Specification: [spec.md](spec.md) — API contract, data model, formal requirements, what the tests prove
 - Glossary: [GLOSSARY.md](GLOSSARY.md) — project terms (e.g. what exactly "control" means in this service)
 - ADRs: [docs/adr/](docs/adr/) — rationale for non-trivial statistical decisions
+- Security: [docs/security.md](docs/security.md) — what is protected and what is deliberately not
+- Agent roles: [docs/agent-roles.md](docs/agent-roles.md)
 - Project card: [project-card.md](project-card.md)
 
 ## Status
@@ -128,6 +135,8 @@ The backend works: experiment creation, bucketing, events, conversion, statistic
 make install   # python3 -m pip install -r requirements.txt
 make test      # полный набор тестов (без perf-теста)
 make check     # ruff + mypy --strict + тесты (нужен make install-dev)
+make security  # Bandit, pip-audit, поиск секретов
+make install-hooks  # pre-commit хук: не даёт закоммитить токен или .env
 make run       # запустить локально (uvicorn, --reload)
 ```
 
@@ -155,7 +164,7 @@ python3 -m demo.simulate --scenario ab --base-url http://127.0.0.1:8000   # пр
 
 ## Как это проверяется
 
-115 тестов: 114 в `make test`, и отдельный нагрузочный тест (`make test-perf`, не входит в обычный прогон, чтобы не делать его нестабильным). Статистические формулы сверяются с эталонными библиотеками — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — с точностью до 0.001.
+139 тестов: 138 в `make test`, и отдельный нагрузочный тест (`make test-perf`, не входит в обычный прогон, чтобы не делать его нестабильным). Статистические формулы сверяются с эталонными библиотеками — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — с точностью до 0.001.
 
 Детерминированные проверки поверх тестов:
 
@@ -163,18 +172,23 @@ python3 -m demo.simulate --scenario ab --base-url http://127.0.0.1:8000   # пр
 * Тесты свойств (`tests/test_properties.py`, Hypothesis в детерминированном режиме): бакет всегда в 0–99 и стабилен, p-value в [0, 1], поправка BH никогда не уменьшает p-value и т. д.
 * `make test-determinism` — набор дважды подряд и один раз в обратном порядке, чтобы поймать тесты, зависящие от порядка.
 * Мутационное тестирование (`python3 -m mutmut run`, около 15 минут) кода статистики и бакетинга: из 705 мутантов набор убивает 656, ещё 4 — тестом, добавленным после последнего прогона; оставшиеся выжившие — эквивалентные мутации (например, `>` → `>=` там, где равенство невозможно). Найденные дыры закрыты тестами в `tests/test_mutation_findings.py`.
+* `make security` — Bandit (код), pip-audit (известные уязвимости в закреплённых зависимостях) и поиск секретов во всех файлах репозитория; тот же сканер работает как pre-commit хук. Модель угроз и известные пробелы — [docs/security.md](docs/security.md).
+
+CI (GitHub Actions) на каждый push и pull request запускает линтер, mypy, тесты и `make security`; в `main` попадают только коммиты с зелёным CI.
 
 Каждое поведение формализовано как EARS-требование (REQ-1…18, шаблоны Ubiquitous / Event-driven / Unwanted behavior / Optional feature) с Гёркин-критериями приёмки в [spec.md §3.2](spec.md), и для решений с нетривиальным обоснованием — отдельные ADR в [docs/adr/](docs/adr/) (например, почему доверительный интервал всегда считается по Wald, даже когда для p-value выбран Фишер).
 
 ## Технологии
 
-FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · ruff · mypy · mutmut
+FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · ruff · mypy · mutmut · Bandit · pip-audit · GitHub Actions
 
 ## Документация
 
 - Спецификация: [spec.md](spec.md) — контракт API, модель данных, формальные требования, что доказывается тестами
 - Глоссарий: [GLOSSARY.md](GLOSSARY.md) — термины проекта (например, что именно значит «контроль» в этом сервисе)
 - ADR: [docs/adr/](docs/adr/) — обоснование нетривиальных статистических решений
+- Безопасность: [docs/security.md](docs/security.md) — что защищено и что сознательно нет
+- Роли агентов: [docs/agent-roles.md](docs/agent-roles.md)
 - Карточка проекта: [project-card.md](project-card.md)
 
 ## Статус

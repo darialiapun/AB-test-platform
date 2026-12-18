@@ -1,5 +1,23 @@
 # Контекст сессий
 
+## 2026-12-18: CI и безопасность (занятия 9, 12)
+
+**CI:** `.github/workflows/ci.yml` — на каждый push в `main` и pull request: `make install-dev`, `make lint`, `make typecheck`, `make test`, `make security`. Первый прогон (коммит `6901e19`) зелёный. На GitHub включён ruleset для `main` (владелец): обязательная проверка `check` на свежей версии ветки, запрет force push и удаления. Дальше работа идёт ветками через PR.
+
+**Безопасность:**
+- Прямые зависимости закреплены по версиям (`requirements.txt`), Bandit и pip-audit — в `requirements-dev.txt`.
+- `make security` = Bandit по `app/ demo/ scripts/` + `pip-audit -r requirements.txt` + `scripts/check_secrets.py --all`.
+- `scripts/check_secrets.py` ищет известные форматы токенов (GitHub, AWS, Anthropic, Slack, приватные ключи) и файлы-секреты (`.env*`, `*.pem`, `id_rsa`; `.env.example` разрешён). `make install-hooks` ставит его pre-commit хуком (`core.hooksPath = scripts/git-hooks`), CI гоняет по всем файлам.
+- `docs/security.md` — модель угроз, подавленные находки, сознательные пробелы (нет аутентификации и rate limiting).
+
+**Red → green:**
+- Bandit до изменений: 1 находка, `B311 ... Standard pseudo-random generators are not suitable for security/cryptographic purposes`, `demo/simulate.py:80` — генератор с seed для воспроизводимого демо, подавлен с причиной. После добавления сканера Bandit нашёл в нём `B404`, `B603`, `B607` (subprocess) — запуск `git` списком аргументов без shell, подавлены с причиной.
+- pip-audit: `No known vulnerabilities found` — красного прогона не было, уязвимостей в зависимостях на сегодня нет.
+- `tests/test_check_secrets.py` против заглушки: 13 failed (например, `Right contains one more item: 'line 1: GitHub classic token'`, `.env` не запрещён); 11 прошли сразу — это проверки «обычный код не флагается» и «в репозитории секретов нет», заглушка их выполняет тривиально. После реализации — 24 passed.
+- Живая проверка хука: первая попытка прошла мимо — песочница не дала записать `core.hooksPath` в `.git/config`, и два пробных коммита с поддельным токеном и `.env.local` создались (локально, не запушены, удалены `git reset`). После установки `core.hooksPath` вне песочницы оба коммита заблокированы: `Commit blocked: possible secrets found. leak_probe.py: line 1: GitHub classic token` и `.env.local: file that holds secrets must not be committed`.
+
+**Открытые вопросы:** хук нужно включить один раз после клонирования (`make install-hooks`) — git не переносит настройку хуков вместе с репозиторием; CI страхует.
+
 ## 2026-12-18: занятие 7 — детерминированные проверки (ruff, mypy, Hypothesis, порядок тестов, mutmut)
 
 **Что сделано:** четыре сенсора поверх тестов, все детерминированные (одинаковый вход → одинаковый ответ), инструменты закреплены по версиям в `requirements-dev.txt` (`make install-dev`).

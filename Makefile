@@ -1,10 +1,21 @@
-.PHONY: install install-dev lint typecheck check test test-determinism test-perf run demo
+.PHONY: install install-dev install-hooks security lint typecheck check test test-determinism test-perf run demo
 
 install:
 	python3 -m pip install -r requirements.txt
 
 install-dev:
 	python3 -m pip install -r requirements-dev.txt
+
+# Lesson 9/12: git runs scripts/git-hooks/pre-commit before every commit (secret scan).
+install-hooks:
+	git config core.hooksPath scripts/git-hooks
+
+# Lesson 9/12: code scan (Bandit), known vulnerabilities in dependencies (pip-audit),
+# secrets in every tracked file. pip-audit needs network access.
+security:
+	python3 -m bandit -r app demo scripts -q
+	python3 -m pip_audit -r requirements.txt
+	python3 scripts/check_secrets.py --all
 
 lint:
 	python3 -m ruff check .

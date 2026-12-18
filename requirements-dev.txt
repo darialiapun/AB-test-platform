@@ -4,3 +4,5 @@ ruff==0.17.8
 mypy==2.5.0
 hypothesis==6.177.1
 mutmut==3.10.0
+bandit==1.9.4
+pip-audit==2.10.1
