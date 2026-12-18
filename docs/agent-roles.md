@@ -29,6 +29,8 @@
 | `rm -r…` | ❌ | ❌ хук | ❌ хук |
 | Код в командной строке (`python3 -c`, `bash -c`) | ❌ | ❌ хук | ❌ хук |
 | Правка хуков, сканеров, CI, `.claude/` | ❌ | ❌ хук | ❌ нет в `tools` |
+| Правка `AGENTS.md`, `Makefile`, `pytest.ini`, `pyproject.toml`, корневого `conftest.py` | ❌ | ❌ хук | ❌ нет в `tools` |
+| Ослабить существующий тест (убрать тест или проверку, `skip`, `xfail`, `type: ignore`) | ❌ | ❌ хук | ❌ нет в `tools` |
 | `.env` | — | ❌ хук | — |
 | `pip install` (новые зависимости) | ❌ | ❌ хук | ❌ хук |
 | Сеть (`curl`, `wget`) | ❌ | ❌ хук | ❌ хук |
@@ -54,7 +56,7 @@
 | Файл | Роль | Тип |
 |---|---|---|
 | `scripts/agent_hooks/implementer_bash_guard.py` | implementer, Bash | чёрный список |
-| `scripts/agent_hooks/implementer_file_guard.py` | implementer, Read / Edit / Write | защищённые пути (`_protected.py`) |
+| `scripts/agent_hooks/implementer_file_guard.py` | implementer, Read / Edit / Write | защищённые пути (`_protected.py`) и счётчик тестов и проверок (`_test_guard.py`) |
 | `scripts/agent_hooks/verifier_bash_allowlist.py` | verifier, Bash | белый список команд и их параметров |
 
 Подключены в frontmatter агентов (`hooks.PreToolUse`); блокировка — exit 2, и она же, если хук не смог разобрать запрос, с причиной в stderr, которую видит агент. Поведение скриптов закреплено тестами `tests/test_agent_hooks.py`.

@@ -1,5 +1,6 @@
 import os
 import tempfile
+from typing import Any
 
 from fastapi.testclient import TestClient
 
@@ -13,7 +14,7 @@ def make_client() -> tuple[TestClient, str]:
     return TestClient(app), db_path
 
 
-def test_same_user_gets_same_variant_on_repeated_requests():
+def test_same_user_gets_same_variant_on_repeated_requests() -> None:
     client, db_path = make_client()
     try:
         response = client.post(
@@ -43,7 +44,7 @@ def test_same_user_gets_same_variant_on_repeated_requests():
         os.remove(db_path)
 
 
-def test_split_of_10000_users_matches_configured_weights():
+def test_split_of_10000_users_matches_configured_weights() -> None:
     # spec.md §6.1 and §8: the real split over many users matches the weights.
     # Bucketing is a hash, not a random draw, so the counts are fixed for these ids;
     # the tolerance (1.5 percentage points) is what a fair split of 10 000 users stays within.
@@ -51,7 +52,7 @@ def test_split_of_10000_users_matches_configured_weights():
 
     from app.bucketing import assign_variant
 
-    variants = [
+    variants: list[dict[str, Any]] = [
         {"name": "control", "weight": 70},
         {"name": "a", "weight": 20},
         {"name": "b", "weight": 10},

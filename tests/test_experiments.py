@@ -13,7 +13,7 @@ def make_client() -> tuple[TestClient, str]:
     return TestClient(app), db_path
 
 
-def test_create_experiment_rejects_fewer_than_two_variants():
+def test_create_experiment_rejects_fewer_than_two_variants() -> None:
     client, db_path = make_client()
     try:
         response = client.post(
@@ -30,7 +30,7 @@ def test_create_experiment_rejects_fewer_than_two_variants():
         os.remove(db_path)
 
 
-def test_health_endpoint_returns_ok():
+def test_health_endpoint_returns_ok() -> None:
     client, db_path = make_client()
     try:
         response = client.get("/health")

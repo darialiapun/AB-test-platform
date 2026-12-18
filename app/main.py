@@ -1,46 +1,24 @@
 import os
-from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
 
-from app import db, significance, srm, storage
+from app import db, significance, srm, storage, web
 from app.bucketing import assign_variant
 from app.results_schemas import ResultsOut
 from app.schemas import (
+    BAD_BODY,
+    BAD_VARIANTS,
+    NOT_FOUND,
     EventIn,
     EventOut,
     ExperimentCreate,
     ExperimentListItem,
     ExperimentOut,
     UserId,
-    VariantIn,
     VariantOut,
+    variants_problem,
 )
-
-STATIC_DIR = Path(__file__).parent / "static"
-# Outside STATIC_DIR on purpose: /static/index.html would be the same page without the headers below.
-DASHBOARD_PAGE = Path(__file__).parent / "pages" / "index.html"
-
-# The dashboard shows names typed by users: only our own files may run or load (REQ-20).
-DASHBOARD_CSP = (
-    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; "
-    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-)
-DASHBOARD_HEADERS = {"Content-Security-Policy": DASHBOARD_CSP, "X-Robots-Tag": "noindex, nofollow"}
-
-
-def variants_problem(variants: list[VariantIn]) -> str | None:
-    """Rules about the variants as a whole (REQ-14, REQ-21); each field is checked by its schema."""
-    if len(variants) < 2:
-        return "At least two variants (control + one treatment) are required to create an experiment"
-    if len({v.name for v in variants}) < len(variants):
-        return "Variant names must be unique within an experiment"
-    if sum(v.weight for v in variants) != 100:
-        return "Sum of variant weights must equal 100"
-    return None
 
 
 def existing_experiment(db_path: str, experiment_id: str) -> dict[str, Any]:
@@ -50,26 +28,20 @@ def existing_experiment(db_path: str, experiment_id: str) -> dict[str, Any]:
     return experiment
 
 
-def add_dashboard(app: FastAPI) -> None:
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
-
-    @app.get("/", include_in_schema=False)
-    def dashboard() -> FileResponse:
-        return FileResponse(DASHBOARD_PAGE, headers=DASHBOARD_HEADERS)
-
-
 def create_app(db_path: str) -> FastAPI:
     app = FastAPI(title="A/B Test Platform")
     app.state.db_path = db_path
     db.init_db(db_path)
 
-    add_dashboard(app)
+    web.add_common_headers(app)
+    web.add_validation_errors(app)
+    web.add_dashboard(app)
 
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
-    @app.post("/experiments", response_model=ExperimentOut, status_code=201)
+    @app.post("/experiments", response_model=ExperimentOut, status_code=201, responses=BAD_VARIANTS)
     def create_experiment(payload: ExperimentCreate) -> ExperimentOut:
         problem = variants_problem(payload.variants)
         if problem:
@@ -83,7 +55,7 @@ def create_app(db_path: str) -> FastAPI:
         experiments = storage.list_experiments(app.state.db_path)
         return [ExperimentListItem.model_validate(experiment) for experiment in experiments]
 
-    @app.get("/experiments/{experiment_id}/variant", response_model=VariantOut)
+    @app.get("/experiments/{experiment_id}/variant", response_model=VariantOut, responses=NOT_FOUND)
     def get_variant(experiment_id: str, user_id: UserId) -> VariantOut:
         experiment = existing_experiment(app.state.db_path, experiment_id)
 
@@ -95,13 +67,13 @@ def create_app(db_path: str) -> FastAPI:
         storage.create_assignment(app.state.db_path, experiment_id, user_id, variant)
         return VariantOut(experiment_id=experiment_id, user_id=user_id, variant=variant)
 
-    @app.post("/events", response_model=EventOut, status_code=201)
+    @app.post("/events", response_model=EventOut, status_code=201, responses=BAD_BODY | NOT_FOUND)
     def record_event(payload: EventIn) -> EventOut:
         existing_experiment(app.state.db_path, payload.experiment_id)
         storage.create_event(app.state.db_path, payload.experiment_id, payload.user_id, payload.event_type)
         return EventOut(status="recorded")
 
-    @app.get("/experiments/{experiment_id}/results", response_model=ResultsOut)
+    @app.get("/experiments/{experiment_id}/results", response_model=ResultsOut, responses=NOT_FOUND)
     def get_results(experiment_id: str, check_srm: bool = False) -> ResultsOut:
         experiment = existing_experiment(app.state.db_path, experiment_id)
         variant_names = [v["name"] for v in experiment["variants"]]

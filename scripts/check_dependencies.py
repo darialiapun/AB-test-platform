@@ -39,6 +39,8 @@ APPROVED = frozenset(
         "pip-audit",
         "radon",
         "playwright",
+        "schemathesis",
+        "import-linter",
     }
 )
 

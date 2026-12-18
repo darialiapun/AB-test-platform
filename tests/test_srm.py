@@ -1,5 +1,6 @@
 import os
 import tempfile
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,10 +17,10 @@ def make_client() -> tuple[TestClient, str]:
     return TestClient(app), db_path
 
 
-def create_experiment(client: TestClient, variants: list[dict]) -> str:
+def create_experiment(client: TestClient, variants: list[dict[str, Any]]) -> str:
     response = client.post("/experiments", json={"name": "exp", "variants": variants})
     assert response.status_code == 201
-    return response.json()["id"]
+    return str(response.json()["id"])
 
 
 def populate_assignments(db_path: str, experiment_id: str, variant: str, count: int) -> None:
@@ -30,7 +31,7 @@ def populate_assignments(db_path: str, experiment_id: str, variant: str, count: 
 # --- REQ-12: direct unit tests for app.srm.detect_srm ---
 
 
-def test_detect_srm_flags_large_skew_from_configured_weights():
+def test_detect_srm_flags_large_skew_from_configured_weights() -> None:
     variant_results = [
         {"name": "control", "users": 600, "conversions": 0, "conversion_rate": 0.0},
         {"name": "treatment", "users": 400, "conversions": 0, "conversion_rate": 0.0},
@@ -42,7 +43,7 @@ def test_detect_srm_flags_large_skew_from_configured_weights():
     assert result["p_value"] < 0.01
 
 
-def test_detect_srm_not_flagged_when_observed_matches_weights_within_noise():
+def test_detect_srm_not_flagged_when_observed_matches_weights_within_noise() -> None:
     variant_results = [
         {"name": "control", "users": 520, "conversions": 0, "conversion_rate": 0.0},
         {"name": "treatment", "users": 480, "conversions": 0, "conversion_rate": 0.0},
@@ -57,41 +58,41 @@ def test_detect_srm_not_flagged_when_observed_matches_weights_within_noise():
 # --- REQ-13: floor below which the test is not valid (expected counts, not observed) ---
 
 
-def _users(*counts: int) -> list[dict]:
+def _users(*counts: int) -> list[dict[str, Any]]:
     return [
         {"name": f"v{i}", "users": n, "conversions": 0, "conversion_rate": 0.0} for i, n in enumerate(counts)
     ]
 
 
-def test_detect_srm_returns_none_when_any_expected_count_is_too_small():
+def test_detect_srm_returns_none_when_any_expected_count_is_too_small() -> None:
     floor = MIN_EXPECTED_USERS_FOR_VALID_SRM_TEST
     assert detect_srm(_users(floor, floor - 1), [50, 50]) is None  # expected 4.5 in each group
     assert detect_srm(_users(40, 5), [90, 10]) is None  # expected 4.5 in the 10% group
 
 
 @pytest.mark.parametrize(("control", "treatment"), [(1000, 4), (1000, 0), (3, 100)])
-def test_detect_srm_flags_a_group_that_gets_almost_no_traffic(control, treatment):
+def test_detect_srm_flags_a_group_that_gets_almost_no_traffic(control: int, treatment: int) -> None:
     # The worst routing bug must not switch the check off: the expected counts are large.
     result = detect_srm(_users(control, treatment), [50, 50])
     assert result is not None
     assert result["detected"] is True
 
 
-def test_zero_weight_variant_does_not_switch_srm_off_for_the_others():
+def test_zero_weight_variant_does_not_switch_srm_off_for_the_others() -> None:
     # Such experiments can no longer be created (REQ-21), but the database may hold old ones.
     result = detect_srm(_users(600, 400, 0), [50, 50, 0])
     assert result == detect_srm(_users(600, 400), [50, 50])
     assert result is not None and result["detected"] is True
 
 
-def test_users_in_a_zero_weight_variant_are_a_mismatch():
+def test_users_in_a_zero_weight_variant_are_a_mismatch() -> None:
     assert detect_srm(_users(50, 50, 1), [50, 50, 0]) == {"detected": True, "p_value": 0.0}
 
 
 # --- API-level tests wiring REQ-12 / REQ-13 into /results ---
 
 
-def test_results_endpoint_includes_srm_when_check_srm_requested():
+def test_results_endpoint_includes_srm_when_check_srm_requested() -> None:
     client, db_path = make_client()
     try:
         experiment_id = create_experiment(
@@ -110,7 +111,7 @@ def test_results_endpoint_includes_srm_when_check_srm_requested():
         os.remove(db_path)
 
 
-def test_results_endpoint_srm_null_with_warning_when_insufficient_data():
+def test_results_endpoint_srm_null_with_warning_when_insufficient_data() -> None:
     client, db_path = make_client()
     try:
         experiment_id = create_experiment(
@@ -129,7 +130,7 @@ def test_results_endpoint_srm_null_with_warning_when_insufficient_data():
         os.remove(db_path)
 
 
-def test_results_endpoint_omits_srm_by_default():
+def test_results_endpoint_omits_srm_by_default() -> None:
     client, db_path = make_client()
     try:
         experiment_id = create_experiment(

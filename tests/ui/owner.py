@@ -1,38 +1,33 @@
-"""Layer 1, facade: what the experiment owner does, in the words of spec.md. Tests talk only to this
-layer and to the locators it exposes through `page`."""
+"""Layer 1, facade: the owner of the experiment, the three screens they see and their product.
 
-from tests.ui.controller import step
-from tests.ui.pages import ApiClient, DashboardPage
+A test calls it only inside `step("...")`, whose text is a phrase about the owner from spec.md."""
+
+from tests.ui.controller import Screen
+from tests.ui.pages import ApiClient, FormScreen, ListScreen, ResultsScreen
+
+
+class Product:
+    """The owner's product: it asks for variants and sends conversions."""
+
+    def __init__(self, api: ApiClient) -> None:
+        self.api = api
+
+    def has_experiment(self, name: str) -> str:
+        return self.api.create(name, {"control": 50, "treatment": 50})
+
+    def gets_users(self, experiment_id: str, users: int, convert_every: dict[str, int]) -> None:
+        """`convert_every={"control": 10}`: every 10th user of control converts."""
+        seen: dict[str, int] = {}
+        for i in range(users):
+            variant = self.api.variant(experiment_id, f"u{i}")
+            seen[variant] = seen.get(variant, 0) + 1
+            if seen[variant] % convert_every[variant] == 0:
+                self.api.convert(experiment_id, f"u{i}")
 
 
 class Owner:
-    def __init__(self, page: DashboardPage, api: ApiClient) -> None:
-        self.page = page
-        self.api = api
-
-    def has_experiment(self, name: str, variants: dict[str, int] | None = None) -> str:
-        with step(f"experiment «{name}» exists"):
-            return self.api.create(name, variants or {"control": 50, "treatment": 50})
-
-    def has_traffic(self, experiment_id: str, users: int, convert_every: dict[str, int]) -> None:
-        """`convert_every={"control": 10}`: every 10th user of control converts."""
-        with step(f"{users} users came to {experiment_id}"):
-            seen: dict[str, int] = {}
-            for i in range(users):
-                variant = self.api.variant(experiment_id, f"u{i}")
-                seen[variant] = seen.get(variant, 0) + 1
-                if seen[variant] % convert_every[variant] == 0:
-                    self.api.convert(experiment_id, f"u{i}")
-
-    def opens(self, route: str = "") -> None:
-        with step(f"opens #/{route}"):
-            self.page.open(route)
-            self.page.heading.wait_for()
-
-    def fills_in_the_form(self, name: str) -> None:
-        with step(f"names the experiment «{name}»"):
-            self.page.name.fill(name)
-
-    def submits(self) -> None:
-        with step("presses «Создать эксперимент»"):
-            self.page.submit.click()
+    def __init__(self, screen: Screen, api: ApiClient) -> None:
+        self.product = Product(api)
+        self.list = ListScreen(screen)
+        self.form = FormScreen(screen)
+        self.results = ResultsScreen(screen)

@@ -2,11 +2,10 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import Browser
 
-from tests.ui.controller import chrome, new_page, running_service
+from tests.ui.controller import Browser, chrome, running_service, screen
 from tests.ui.owner import Owner
-from tests.ui.pages import ApiClient, DashboardPage
+from tests.ui.pages import ApiClient
 
 DESKTOP, PHONE = 1280, 375
 
@@ -24,9 +23,8 @@ def base_url(tmp_path: Path) -> Iterator[str]:
 
 
 def _owner(browser: Browser, base_url: str, width: int) -> Iterator[Owner]:
-    page = new_page(browser, base_url, width)
-    yield Owner(DashboardPage(page), ApiClient(base_url))
-    page.close()
+    with screen(browser, base_url, width) as tab:
+        yield Owner(tab, ApiClient(base_url))
 
 
 @pytest.fixture

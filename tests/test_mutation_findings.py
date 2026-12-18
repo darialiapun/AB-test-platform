@@ -278,13 +278,16 @@ def test_nothing_more_is_needed_once_both_groups_are_full() -> None:
 
 def test_one_missing_user_still_takes_time() -> None:
     # Survived: `deficit == 0` -> `== 1`, in both places.
-    assert enrollment.estimated_days_needed(100, "a", 99, "b", 99, 10, 10) == (pytest.approx(0.1), None)
+    days, reason = enrollment.estimated_days_needed(100, "a", 99, "b", 99, 10, 10)
+    assert days == pytest.approx(0.1) and reason is None
 
 
 def test_a_full_group_does_not_affect_the_estimate() -> None:
     # Survived: `max(required - users, 0)` -> `max(..., 1)`: a full group seemed to miss one user.
-    assert enrollment.estimated_days_needed(100, "a", 150, "b", 50, 0, 10) == (pytest.approx(5), None)
-    assert enrollment.estimated_days_needed(100, "a", 50, "b", 150, 10, 0) == (pytest.approx(5), None)
+    days, reason = enrollment.estimated_days_needed(100, "a", 150, "b", 50, 0, 10)
+    assert days == pytest.approx(5) and reason is None
+    days, reason = enrollment.estimated_days_needed(100, "a", 50, "b", 150, 10, 0)
+    assert days == pytest.approx(5) and reason is None
 
 
 # --- why there is no comparison -------------------------------------------------------

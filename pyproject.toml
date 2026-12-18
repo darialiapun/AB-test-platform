@@ -22,7 +22,7 @@ max-complexity = 10
 [tool.mypy]
 strict = true
 python_version = "3.12"
-files = ["app", "demo", "scripts", "tests/ui"]
+files = ["app", "demo", "scripts", "tests"]
 # The hooks are started as files, so they import each other without a package.
 mypy_path = "scripts/agent_hooks"
 explicit_package_bases = true
@@ -34,8 +34,35 @@ ignore_missing_imports = true
 [tool.mutmut]
 # Mutate the statistics and bucketing - the code whose correctness the platform sells.
 source_paths = ["app/"]
-do_not_mutate = ["app/main.py", "app/storage.py", "app/db.py", "app/schemas.py", "app/results_schemas.py"]
+do_not_mutate = ["app/main.py", "app/web.py", "app/storage.py", "app/db.py", "app/schemas.py", "app/results_schemas.py"]
 also_copy = ["conftest.py", "pytest.ini", "demo/", "scripts/"]
 # The simulator scenarios (10 000 users), the browser and the perf test are too slow to rerun per
 # mutant; tests of the scripts do not touch app/.
 pytest_add_cli_args_test_selection = ["tests/", "-m", "not perf and not ui", "--ignore=tests/test_simulator.py", "--ignore=tests/test_agent_hooks.py", "--ignore-glob=tests/test_check_*", "--ignore=tests/ui"]
+
+[tool.importlinter]
+root_package = "app"
+include_external_packages = true
+
+# From the outside in: a module may import only modules of the layers below its own; modules joined
+# by `|` do not know each other. `exhaustive`: a new module must be given a place here.
+[[tool.importlinter.contracts]]
+name = "Layers of the service"
+type = "layers"
+containers = ["app"]
+exhaustive = true
+layers = [
+    "main",
+    "web | storage | significance | srm | bucketing | schemas | results_schemas",
+    "db | enrollment | explanations | stat_tests",
+    "sample_size",
+]
+
+[[tool.importlinter.contracts]]
+name = "Statistics knows nothing about the web or the database"
+type = "forbidden"
+source_modules = [
+    "app.significance", "app.srm", "app.bucketing", "app.enrollment", "app.explanations",
+    "app.stat_tests", "app.sample_size",
+]
+forbidden_modules = ["app.main", "app.web", "app.storage", "app.db", "fastapi", "starlette", "sqlite3"]
