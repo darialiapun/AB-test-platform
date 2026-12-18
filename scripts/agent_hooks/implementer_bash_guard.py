@@ -15,9 +15,23 @@ import sys
 sys.path.insert(0, os.path.dirname(__file__))
 from _hook_input import block, tool_input  # noqa: E402
 from _protected import PROTECTED, SECRET  # noqa: E402
+from _test_guard import shell_weakening  # noqa: E402
 
 ROLE = "implementer"
-GIT_OWNER_ONLY = {"commit", "push", "reset", "clean", "restore", "rebase", "merge", "config", "am", "apply"}
+GIT_OWNER_ONLY = {
+    "commit",
+    "push",
+    "reset",
+    "clean",
+    "restore",
+    "rebase",
+    "merge",
+    "config",
+    "am",
+    "apply",
+    "rm",
+    "mv",
+}
 GIT_OPTIONS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}
 READ_ONLY = {"cat", "head", "tail", "less", "grep", "rg", "ls", "wc", "diff", "git", "make"}
 SHELLS = {"sh", "bash", "zsh", "dash", "eval", "exec", "source", ".", "xargs", "env", "sudo"}
@@ -95,6 +109,6 @@ except ValueError:
 if "`" in command or "$(" in command:
     block(ROLE, "no command substitution: the hook cannot see what it would run.")
 for simple in simple_commands:
-    reason = simple_command_problem(simple) or protected_files_problem(simple)
+    reason = simple_command_problem(simple) or protected_files_problem(simple) or shell_weakening(simple)
     if reason:
         block(ROLE, reason)

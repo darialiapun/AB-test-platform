@@ -1,4 +1,4 @@
-.PHONY: install install-dev install-hooks security docker-build docker-run docker-smoke sandbox-test sandbox-probe mi test-ui lint typecheck check test test-determinism test-perf run demo
+.PHONY: install install-dev install-hooks security docker-build docker-run docker-smoke sandbox-test sandbox-probe mi imports test-ui lint typecheck check test test-determinism test-perf run demo
 
 # Everything `make test` and `make check` need on a clean machine. The service alone
 # needs only requirements.txt (that is what the Docker image installs).
@@ -27,7 +27,7 @@ lint:
 typecheck:
 	python3 -m mypy
 
-check: lint typecheck test mi
+check: lint typecheck imports test mi
 
 test:
 	python3 -m pytest -m "not perf and not ui"
@@ -39,6 +39,10 @@ test-ui:
 # Lesson 9: radon maintainability index, every file must stay at MI >= 50.
 mi:
 	python3 scripts/check_maintainability.py
+
+# Lesson 7: which module may import which (import-linter, [tool.importlinter] in pyproject.toml).
+imports:
+	PYTHONPATH=. lint-imports --no-cache
 
 # Lesson 7: the same suite three times - twice in a row and once in reverse order.
 test-determinism:

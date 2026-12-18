@@ -43,7 +43,7 @@ def test_bucket_is_in_range_and_deterministic(user_id: str, experiment_id: str) 
 def test_assigned_variant_exists_and_never_has_zero_weight(
     weights: list[int], user_id: str, experiment_id: str
 ) -> None:
-    variants = [{"name": f"v{i}", "weight": w} for i, w in enumerate(weights)]
+    variants: list[dict[str, Any]] = [{"name": f"v{i}", "weight": w} for i, w in enumerate(weights)]
     name = assign_variant(variants, user_id, experiment_id)
     chosen = next(v for v in variants if v["name"] == name)
     assert chosen["weight"] > 0

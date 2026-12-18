@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 HOOKS = ROOT / "scripts" / "agent_hooks"
 
 
-def run_hook(script: str, command: str) -> subprocess.CompletedProcess:
+def run_hook(script: str, command: str) -> subprocess.CompletedProcess[str]:
     payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
     return subprocess.run(
         [sys.executable, str(HOOKS / script)], input=payload, capture_output=True, text=True
@@ -41,7 +41,7 @@ IMPLEMENTER = "implementer_bash_guard.py"
         "python3 -m pytest tests/test_srm.py::test_x -x --tb=short -m perf",
     ],
 )
-def test_verifier_allows_checks_and_read_only_git(command):
+def test_verifier_allows_checks_and_read_only_git(command: str) -> None:
     assert run_hook(VERIFIER, command).returncode == 0
 
 
@@ -71,7 +71,7 @@ def test_verifier_allows_checks_and_read_only_git(command):
         "make test-perf SHELL=evil",
     ],
 )
-def test_verifier_blocks_anything_that_can_change_files(command):
+def test_verifier_blocks_anything_that_can_change_files(command: str) -> None:
     result = run_hook(VERIFIER, command)
     assert result.returncode == 2
     assert "Blocked for the verifier role" in result.stderr
@@ -91,7 +91,7 @@ def test_verifier_blocks_anything_that_can_change_files(command):
         "rm app/old.py",
     ],
 )
-def test_implementer_allows_ordinary_work(command):
+def test_implementer_allows_ordinary_work(command: str) -> None:
     assert run_hook(IMPLEMENTER, command).returncode == 0
 
 
@@ -129,7 +129,7 @@ def test_implementer_allows_ordinary_work(command):
         "cat .env",
     ],
 )
-def test_implementer_blocks_commits_deletions_new_dependencies_and_network(command):
+def test_implementer_blocks_commits_deletions_new_dependencies_and_network(command: str) -> None:
     result = run_hook(IMPLEMENTER, command)
     assert result.returncode == 2
     assert "Blocked for the implementer role" in result.stderr
@@ -151,7 +151,7 @@ def test_implementer_blocks_commits_deletions_new_dependencies_and_network(comma
         '{"tool_input": {"command": 5, "file_path": 5}}',
     ],
 )
-def test_hooks_fail_closed_on_unreadable_input(script, payload):
+def test_hooks_fail_closed_on_unreadable_input(script: str, payload: str) -> None:
     result = subprocess.run(
         [sys.executable, str(HOOKS / script)], input=payload, capture_output=True, text=True
     )
@@ -161,8 +161,9 @@ def test_hooks_fail_closed_on_unreadable_input(script, payload):
 # --- the implementer cannot edit the rules it lives by --------------------------------------
 
 
-def run_file_guard(path: str) -> subprocess.CompletedProcess:
-    payload = json.dumps({"tool_name": "Write", "cwd": str(ROOT), "tool_input": {"file_path": path}})
+def run_file_guard(path: str, tool: str = "Write", **fields: object) -> subprocess.CompletedProcess[str]:
+    call = {"tool_name": tool, "cwd": str(ROOT), "tool_input": {"file_path": path, **fields}}
+    payload = json.dumps(call)
     return subprocess.run(
         [sys.executable, str(HOOKS / "implementer_file_guard.py")],
         input=payload,
@@ -184,18 +185,83 @@ def run_file_guard(path: str) -> subprocess.CompletedProcess:
         ".claude/settings.json",
         ".github/workflows/ci.yml",
         ".mcp.json",
+        "AGENTS.md",
+        "CLAUDE.md",
+        "Makefile",
+        "conftest.py",
+        "pytest.ini",
+        "pyproject.toml",
         ".env",
         "../outside.py",
         "/etc/hosts",
     ],
 )
-def test_implementer_cannot_write_guards_secrets_or_files_outside_the_project(path):
+def test_implementer_cannot_write_guards_secrets_or_files_outside_the_project(path: str) -> None:
     result = run_file_guard(path)
     assert result.returncode == 2
     assert "Blocked for the implementer role" in result.stderr
 
 
 @pytest.mark.parametrize("path", ["app/main.py", "tests/test_new.py", "docs/security.md", ".env.example"])
-def test_implementer_can_write_code_tests_and_docs(path):
+def test_implementer_can_write_code_tests_and_docs(path: str) -> None:
     assert run_file_guard(path).returncode == 0
     assert run_file_guard(str(ROOT / path)).returncode == 0
+
+
+# --- the implementer writes tests but cannot weaken the ones that exist (lesson 7) ----------
+
+A_TEST = "tests/test_bucketing.py"
+A_CHECK = "    assert get_bucket(user_id, experiment_id) == bucket\n"
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("    assert a == 1\n", ""),
+        ("    assert a == 1\n", "    # assert a == 1\n"),
+        ("    assert a == 1\n", "    assert True\n"),
+        ("    assert a == 1\n", "    assert a == 1 or True\n"),
+        ("def test_a() -> None:\n", "def check_a() -> None:\n"),
+        ("def test_a() -> None:\n", "@pytest.mark.skip\ndef test_a() -> None:\n"),
+        ("def test_a() -> None:\n", "@pytest.mark.xfail\ndef test_a() -> None:\n"),
+        ("    a = f()\n", "    a = f()  # type: ignore\n"),
+        ("    with pytest.raises(ValueError):\n", "    with contextlib.suppress(ValueError):\n"),
+    ],
+)
+def test_implementer_cannot_weaken_an_existing_test(old: str, new: str) -> None:
+    result = run_file_guard(A_TEST, "Edit", old_string=old, new_string=new)
+    assert result.returncode == 2
+    assert "weakens" in result.stderr
+
+
+def test_implementer_cannot_replace_a_test_file_with_a_weaker_one() -> None:
+    result = run_file_guard(A_TEST, content="def test_bucket() -> None:\n    assert 1 + 1 == 2\n")
+    assert result.returncode == 2
+    assert "weakens" in result.stderr
+
+
+def test_implementer_can_add_and_strengthen_tests() -> None:
+    added = A_CHECK + "    assert bucket < 100\n"
+    assert run_file_guard(A_TEST, "Edit", old_string=A_CHECK, new_string=added).returncode == 0
+    whole = (ROOT / A_TEST).read_text(encoding="utf-8")
+    assert (
+        run_file_guard(
+            A_TEST, content=whole + "\n\ndef test_new() -> None:\n    assert f() == 1\n"
+        ).returncode
+        == 0
+    )
+    assert (
+        run_file_guard("tests/test_brand_new.py", content="def test_new() -> None:\n    pass\n").returncode
+        == 0
+    )
+
+
+def test_implementer_cannot_delete_or_overwrite_tests_from_the_shell() -> None:
+    for command in [
+        "rm tests/test_srm.py",
+        "sed -i '' s/assert/pass/ tests/test_srm.py",
+        "mv tests/a.py b.py",
+    ]:
+        result = run_hook(IMPLEMENTER, command)
+        assert result.returncode == 2, command
+        assert "weakens" in result.stderr

@@ -48,7 +48,7 @@ def _bulk_seed(db_path: str, experiment_id: str, per_variant: int) -> None:
         conn.close()
 
 
-def test_results_endpoint_under_budget_for_50k_events():
+def test_results_endpoint_under_budget_for_50k_events() -> None:
     fd, db_path = tempfile.mkstemp(suffix=".db")
     os.close(fd)
     try:

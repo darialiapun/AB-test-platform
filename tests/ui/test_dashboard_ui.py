@@ -1,117 +1,148 @@
-"""REQ-20 in a real browser: the dashboard as the owner sees it (`make test-ui`)."""
+"""REQ-20 in a real browser: the dashboard as the owner sees it (`make test-ui`).
+
+Every call is inside `step("...")` with a phrase about the owner; locators and exact conditions live in
+pages.py. Rules and examples: docs/testing/writing-tests.md."""
 
 import pytest
-from playwright.sync_api import Dialog, expect
 
+from tests.ui.controller import step
 from tests.ui.owner import Owner
 
 pytestmark = pytest.mark.ui
 
 
 def test_owner_creates_an_experiment_and_lands_on_its_page(owner: Owner) -> None:
-    owner.opens("new")
-    owner.fills_in_the_form("Цвет кнопки")
-    owner.submits()
-    expect(owner.page.heading).to_have_text("Цвет кнопки")
-    expect(owner.page.page).to_have_url(f"{owner.api.http.base_url}/#/exp_1".replace("//#", "/#"))
+    with step("Владелец открывает форму создания"):
+        owner.form.open_form()
+    with step("Вводит название эксперимента"):
+        owner.form.type_name("Цвет кнопки")
+    with step("Нажимает «Создать эксперимент»"):
+        owner.form.submit()
+    with step("Открылась страница нового эксперимента с его названием"):
+        owner.results.check_heading("Цвет кнопки")
+    with step("У страницы свой адрес, который можно отправить коллеге"):
+        owner.results.check_address("exp_1")
 
 
 def test_control_and_the_last_treatment_cannot_be_removed(owner: Owner) -> None:
-    owner.opens("new")
-    expect(owner.page.remove_button(0)).to_be_hidden()
-    expect(owner.page.remove_button(1)).to_be_hidden()
-    owner.page.add_variant.click()
-    expect(owner.page.remove_button(0)).to_be_hidden()
-    expect(owner.page.remove_button(2)).to_be_visible()
+    with step("Владелец открывает форму создания"):
+        owner.form.open_form()
+    with step("Контроль убрать нельзя"):
+        owner.form.check_variant_cannot_be_removed(0)
+    with step("Единственный тестовый вариант убрать нельзя"):
+        owner.form.check_variant_cannot_be_removed(1)
+    with step("Добавляет третий вариант"):
+        owner.form.add_variant()
+    with step("Контроль по-прежнему убрать нельзя"):
+        owner.form.check_variant_cannot_be_removed(0)
+    with step("Лишний вариант убрать можно"):
+        owner.form.check_variant_can_be_removed(2)
 
 
 def test_adding_a_variant_keeps_weights_typed_by_hand(owner: Owner) -> None:
-    owner.opens("new")
-    owner.page.weight(0).fill("80")
-    owner.page.weight(1).fill("20")
-    owner.page.add_variant.click()
-    expect(owner.page.weight(0)).to_have_value("80")
-    expect(owner.page.weight(1)).to_have_value("20")
+    with step("Владелец открывает форму создания"):
+        owner.form.open_form()
+    with step("Вводит доли 80 и 20"):
+        owner.form.type_weights(80, 20)
+    with step("Добавляет третий вариант"):
+        owner.form.add_variant()
+    with step("Введённые доли не изменились"):
+        owner.form.check_weights(80, 20)
 
 
 def test_duplicate_names_are_explained_before_sending(owner: Owner) -> None:
-    owner.opens("new")
-    owner.fills_in_the_form("Дубликат")
-    owner.page.variant_name(1).fill("control")
-    owner.submits()
-    expect(owner.page.error).to_have_text("Названия вариантов должны отличаться.")
+    with step("Владелец открывает форму создания"):
+        owner.form.open_form()
+    with step("Вводит название эксперимента"):
+        owner.form.type_name("Дубликат")
+    with step("Называет второй вариант так же, как первый"):
+        owner.form.type_variant_name(1, "control")
+    with step("Нажимает «Создать эксперимент»"):
+        owner.form.submit()
+    with step("Видит, что исправить"):
+        owner.form.check_error("Названия вариантов должны отличаться.")
 
 
 def test_name_with_html_is_shown_as_text(owner: Owner) -> None:
     payload = "<img src=x onerror=alert(1)>"
-    dialogs: list[str] = []
-
-    def close(dialog: Dialog) -> None:
-        dialogs.append(dialog.message)
-        dialog.dismiss()
-
-    owner.page.page.on("dialog", close)
-    experiment_id = owner.has_experiment(payload)
-    owner.opens(experiment_id)
-    expect(owner.page.heading).to_have_text(payload)
-    assert dialogs == []
+    with step("Кто-то создал эксперимент с HTML в названии"):
+        experiment_id = owner.product.has_experiment(payload)
+    with step("Владелец открывает его результаты"):
+        owner.results.open_results(experiment_id)
+    with step("Название показано как текст"):
+        owner.results.check_heading(payload)
+    with step("Чужой код не выполнился"):
+        owner.results.check_no_dialogs()
 
 
 def test_broken_traffic_split_hides_the_conclusion(owner: Owner) -> None:
-    # The API itself assigns users correctly, so the mismatch is put into its answer.
-    experiment_id = owner.has_experiment("Сломанный сплит")
-    owner.page.page.route(
-        "**/results?check_srm=true",
-        lambda route: route.fulfill(json=_with_srm(route.fetch().json(), detected=True)),
-    )
-    owner.has_traffic(experiment_id, 40, {"control": 5, "treatment": 2})
-    owner.opens(experiment_id)
-    expect(owner.page.notices.first).to_contain_text("Вывод пока не показываем")
-    expect(owner.page.verdict).to_have_count(0)
-
-
-def _with_srm(results: dict[str, object], detected: bool) -> dict[str, object]:
-    return {**results, "srm": {"detected": detected, "p_value": 0.00001}, "srm_warning": None}
+    with step("Эксперимент создан"):
+        experiment_id = owner.product.has_experiment("Сломанный сплит")
+    with step("Пользователи разделились не так, как задано"):
+        owner.results.break_traffic_split()
+    with step("В продукт пришли 40 пользователей"):
+        owner.product.gets_users(experiment_id, 40, {"control": 5, "treatment": 2})
+    with step("Владелец открывает результаты"):
+        owner.results.open_results(experiment_id)
+    with step("Видит предупреждение о разделении трафика"):
+        owner.results.check_warning("Вывод пока не показываем")
+    with step("Вывода о победителе нет"):
+        owner.results.check_no_verdict()
 
 
 def test_analyst_details_are_in_russian_and_show_the_srm_check(owner: Owner) -> None:
-    experiment_id = owner.has_experiment("Детали")
-    owner.has_traffic(experiment_id, 60, {"control": 5, "treatment": 4})
-    owner.opens(experiment_id)
-    owner.page.details.locator("summary").click()
-    expect(owner.page.details).to_contain_text("Разделение трафика")
-    expect(owner.page.details).not_to_contain_text("Cannot")
-    expect(owner.page.details).not_to_contain_text("sample")
-    expect(owner.page.verdict).to_contain_text("Не останавливайте тест")
+    with step("Эксперимент создан"):
+        experiment_id = owner.product.has_experiment("Детали")
+    with step("В продукт пришли 60 пользователей"):
+        owner.product.gets_users(experiment_id, 60, {"control": 5, "treatment": 4})
+    with step("Владелец открывает результаты"):
+        owner.results.open_results(experiment_id)
+    with step("Видит совет не останавливать тест раньше срока"):
+        owner.results.check_verdict("Не останавливайте тест")
+    with step("Открывает подробности для аналитика"):
+        owner.results.open_details()
+    with step("Видит проверку разделения трафика"):
+        owner.results.check_details_contain("Разделение трафика")
+    with step("Подробности переведены на русский"):
+        owner.results.check_details_do_not_contain("Cannot", "sample")
 
 
-def test_integration_requests_stay_available_and_fit_the_page(owner: Owner) -> None:
-    experiment_id = owner.has_experiment("Подключение")
-    owner.api.variant(experiment_id, "u1")  # the block used to vanish after the first user
-    owner.opens(experiment_id)
-    owner.page.page.get_by_text("Как подключить к продукту").click()
-    expect(owner.page.copy).to_be_visible()
-    overflow = owner.page.requests.evaluate("node => node.scrollWidth - node.clientWidth")
-    assert overflow <= 0
+def test_integration_requests_stay_available_and_fit_the_page(phone_owner: Owner) -> None:
+    with step("Эксперимент создан"):
+        experiment_id = phone_owner.product.has_experiment("Подключение")
+    with step("Первый пользователь уже пришёл"):  # the block used to vanish after that
+        phone_owner.product.gets_users(experiment_id, 1, {"control": 2, "treatment": 2})
+    with step("Владелец открывает результаты на телефоне"):
+        phone_owner.results.open_results(experiment_id)
+    with step("Открывает инструкцию по подключению"):
+        phone_owner.results.open_integration()
+    with step("Запросы можно скопировать"):
+        phone_owner.results.check_requests_can_be_copied()
+    with step("Запросы видны целиком"):
+        phone_owner.results.check_requests_fit()
 
 
-@pytest.mark.parametrize("route", ["list", "results"])
-def test_tables_stay_readable_on_a_phone(phone_owner: Owner, route: str) -> None:
-    experiment_id = phone_owner.has_experiment("Цвет кнопки", {"control": 50, "treatment": 50})
-    phone_owner.has_traffic(experiment_id, 10, {"control": 2, "treatment": 2})
-    phone_owner.opens("" if route == "list" else experiment_id)
-    header = phone_owner.page.page.get_by_role("columnheader").first
-    # One line of text: a header squeezed to a letter per line is several times higher.
-    box = header.bounding_box()
-    assert box is not None and box["height"] < 60, box
-    if route == "list":
-        date = phone_owner.page.page.locator("tbody tr").first.locator("td").nth(2)
-        lines = date.evaluate(
-            "node => { const r = document.createRange(); r.selectNodeContents(node);"
-            " return new Set([...r.getClientRects()].map(b => b.top)).size; }"
-        )
-        assert lines == 1
-    page_overflow = phone_owner.page.page.evaluate(
-        "document.documentElement.scrollWidth - document.documentElement.clientWidth"
-    )
-    assert page_overflow <= 0  # the table scrolls inside its own box, not the whole page
+def test_list_stays_readable_on_a_phone(phone_owner: Owner) -> None:
+    with step("Эксперимент создан"):
+        phone_owner.product.has_experiment("Цвет кнопки")
+    with step("Владелец открывает список на телефоне"):
+        phone_owner.list.open_list()
+    with step("Шапка таблицы читается"):
+        phone_owner.list.check_headers_are_not_squeezed()
+    with step("Дата создания читается"):
+        phone_owner.list.check_date_fits_one_line()
+    with step("Страница не уезжает вбок"):
+        phone_owner.list.check_page_does_not_scroll_sideways()
+
+
+def test_results_stay_readable_on_a_phone(phone_owner: Owner) -> None:
+    with step("Эксперимент создан"):
+        experiment_id = phone_owner.product.has_experiment("Цвет кнопки")
+    with step("В продукт пришли 10 пользователей"):
+        phone_owner.product.gets_users(experiment_id, 10, {"control": 2, "treatment": 2})
+    with step("Владелец открывает результаты на телефоне"):
+        phone_owner.results.open_results(experiment_id)
+    with step("Шапка таблицы читается"):
+        phone_owner.results.check_headers_are_not_squeezed()
+    with step("Страница не уезжает вбок"):
+        phone_owner.results.check_page_does_not_scroll_sideways()

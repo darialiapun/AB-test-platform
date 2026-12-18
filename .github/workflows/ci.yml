@@ -33,6 +33,7 @@ jobs:
       - run: make install
       - run: make lint
       - run: make typecheck
+      - run: make imports
       - run: make test
       - run: make mi
       - run: make test-ui  # ubuntu-latest has Google Chrome

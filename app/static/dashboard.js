@@ -218,7 +218,7 @@ function formProblem(name, variants) {
 }
 
 function createView() {
-  const name = el("input", { id: "name", required: true, autocomplete: "off" });
+  const name = el("input", { id: "name", required: true, maxLength: 200, autocomplete: "off" });
   const rows = el("div");
   const error = el("p", { className: "error", role: "alert" });
   const submit = el("button", { type: "submit" }, "Создать эксперимент");
@@ -239,7 +239,7 @@ function createView() {
     const id = nextId++;
     const row = el("div", { className: "variant" },
       el("div", {}, el("label", { className: "name-label", htmlFor: `variant-${id}` }),
-        el("input", { id: `variant-${id}`, className: "variant-name", value, autocomplete: "off" })),
+        el("input", { id: `variant-${id}`, className: "variant-name", value, maxLength: 200, autocomplete: "off" })),
       el("div", {}, el("label", { htmlFor: `weight-${id}` }, "Доля, %"),
         el("input", { id: `weight-${id}`, className: "weight", type: "number", min: 1, max: 99, step: 1,
           oninput: () => { weightsTyped = true; } })),
