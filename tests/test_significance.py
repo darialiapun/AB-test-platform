@@ -111,7 +111,10 @@ def test_benjamini_hochberg_matches_statsmodels_reference():
         assert abs(a - ref) < 0.001
 
 
-def test_api_warns_when_sample_size_insufficient():
+def test_underpowered_comparison_still_reports_p_value_and_required_size():
+    # REQ-16: below the required sample size the test is still run (the
+    # p-value is valid at any n), but the comparison is marked
+    # "underpowered" and keeps telling how much more data is needed.
     client, db_path = make_client()
     try:
         experiment_id, variants = create_experiment(
@@ -122,13 +125,40 @@ def test_api_warns_when_sample_size_insufficient():
 
         response = client.get(f"/experiments/{experiment_id}/results")
         assert response.status_code == 200
-        body = response.json()
-        comparison = body["significance"]["comparisons"][0]
-        assert comparison["status"] == "insufficient_data"
+        comparison = response.json()["significance"]["comparisons"][0]
+        assert comparison["status"] == "underpowered"
+        assert comparison["method"] == "fisher_exact"
+        assert isinstance(comparison["p_value"], float)
+        assert isinstance(comparison["significant"], bool)
         assert comparison["required_users_per_group"] is not None
         assert comparison["additional_users_needed"] > 0
     finally:
         os.remove(db_path)
+
+
+def test_underpowered_significant_result_warns_effect_may_be_overestimated():
+    # REQ-16: a significant result on an underpowered sample is a valid
+    # rejection at alpha, but the observed effect size is biased upwards
+    # (winner's curse) - the owner must be told so in plain words.
+    created_at = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+    control = {"name": "control", "users": 100, "conversions": 10, "conversion_rate": 0.10}
+    treatment = {"name": "treatment", "users": 100, "conversions": 40, "conversion_rate": 0.40}
+    comparison = significance.compute_significance([control, treatment], created_at)["comparisons"][0]
+
+    assert comparison["status"] == "underpowered"
+    assert comparison["significant"] is True
+    assert any("overestimated" in w for w in comparison["warnings"])
+
+
+def test_not_significant_underpowered_result_has_no_overestimation_warning():
+    created_at = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+    control = {"name": "control", "users": 100, "conversions": 10, "conversion_rate": 0.10}
+    treatment = {"name": "treatment", "users": 100, "conversions": 11, "conversion_rate": 0.11}
+    comparison = significance.compute_significance([control, treatment], created_at)["comparisons"][0]
+
+    assert comparison["status"] == "underpowered"
+    assert comparison["significant"] is False
+    assert not any("overestimated" in w for w in comparison["warnings"])
 
 
 def test_control_with_zero_users_warns_with_reason_not_silently():
@@ -277,36 +307,39 @@ def test_multiple_treatments_get_bh_correction():
         os.remove(db_path)
 
 
-def test_bh_family_excludes_insufficient_data_comparisons():
-    # treatment_a has plenty of data (status "ok"); treatment_b has far too
-    # little (status "insufficient_data"). The BH family (m) must be sized to
-    # the "ok" comparisons only - treatment_b must not count toward m and
-    # must not affect treatment_a's adjusted p-value.
+def test_bh_family_includes_underpowered_and_excludes_insufficient_data():
+    # REQ-10: every comparison that actually produced a p-value ("ok" or
+    # "underpowered") is part of the BH family; "insufficient_data" (no test
+    # was run, a group has 0 users) is not.
     client, db_path = make_client()
     try:
         experiment_id, variants = create_experiment(
             client,
             [
-                {"name": "control", "weight": 34},
-                {"name": "treatment_a", "weight": 33},
-                {"name": "treatment_b", "weight": 33},
+                {"name": "control", "weight": 25},
+                {"name": "treatment_a", "weight": 25},
+                {"name": "treatment_b", "weight": 25},
+                {"name": "treatment_c", "weight": 25},
             ],
         )
         populate(client, experiment_id, variants, "control", 1000, 800)
         populate(client, experiment_id, variants, "treatment_a", 1000, 850)
-        populate(client, experiment_id, variants, "treatment_b", 5, 1)
+        populate(client, experiment_id, variants, "treatment_b", 20, 15)
+        # treatment_c intentionally gets no users.
 
         response = client.get(f"/experiments/{experiment_id}/results")
         assert response.status_code == 200
-        comparisons = response.json()["significance"]["comparisons"]
+        comparisons = {c["variant"]: c for c in response.json()["significance"]["comparisons"]}
 
-        treatment_a = next(c for c in comparisons if c["variant"] == "treatment_a")
-        treatment_b = next(c for c in comparisons if c["variant"] == "treatment_b")
+        assert comparisons["treatment_a"]["status"] == "ok"
+        assert comparisons["treatment_b"]["status"] == "underpowered"
+        assert comparisons["treatment_c"]["status"] == "insufficient_data"
+        assert comparisons["treatment_c"]["adjusted_p_value"] is None
 
-        assert treatment_b["status"] == "insufficient_data"
-        assert treatment_a["status"] == "ok"
-        # m=1 (only treatment_a is "ok"): BH of a single p-value is itself.
-        assert treatment_a["adjusted_p_value"] == pytest.approx(treatment_a["p_value"])
+        p_values = [comparisons["treatment_a"]["p_value"], comparisons["treatment_b"]["p_value"]]
+        _, expected, _, _ = multipletests(p_values, method="fdr_bh")
+        assert comparisons["treatment_a"]["adjusted_p_value"] == pytest.approx(expected[0])
+        assert comparisons["treatment_b"]["adjusted_p_value"] == pytest.approx(expected[1])
     finally:
         os.remove(db_path)
 
@@ -322,16 +355,16 @@ def test_required_sample_size_none_when_baseline_zero():
     assert significance.required_sample_size_per_group(0.0) is None
 
 
-def test_required_sample_size_uses_10_percent_relative_mde_and_80_percent_power():
+def test_required_sample_size_uses_20_percent_relative_mde_and_80_percent_power():
     # REQ-2: pins the exact constants (not just "it's deterministic"). This
     # reconstructs the formula independently from scipy primitives, so it
-    # fails if RELATIVE_MDE or POWER drift away from 10%/0.80.
+    # fails if RELATIVE_MDE or POWER drift away from 20%/0.80 (see ADR 0003).
     baseline = 0.2
     required_n = significance.required_sample_size_per_group(baseline)
 
     z_alpha = norm.ppf(1 - 0.05 / 2)
     z_beta = norm.ppf(0.80)
-    target = baseline * 1.10
+    target = baseline * 1.20
     effect = target - baseline
     variance = baseline * (1 - baseline) + target * (1 - target)
     expected = math.ceil(((z_alpha + z_beta) ** 2 * variance) / (effect**2))
@@ -345,7 +378,7 @@ def test_estimated_days_uses_observed_enrollment_rate():
     treatment = {"name": "treatment", "users": 20, "conversions": 3, "conversion_rate": 0.15}
     result = significance.compute_significance([control, treatment], created_at)
     comparison = result["comparisons"][0]
-    assert comparison["status"] == "insufficient_data"
+    assert comparison["status"] == "underpowered"
     assert comparison["estimated_days_needed"] is None or comparison["estimated_days_needed"] > 0
 
 
@@ -355,7 +388,7 @@ def test_estimated_days_is_none_when_experiment_too_young_to_measure_rate():
     treatment = {"name": "treatment", "users": 2000, "conversions": 220, "conversion_rate": 0.11}
     result = significance.compute_significance([control, treatment], created_at)
     comparison = result["comparisons"][0]
-    assert comparison["status"] == "insufficient_data"
+    assert comparison["status"] == "underpowered"
     assert comparison["estimated_days_needed"] is None
     assert any("enrollment rate" in w for w in comparison["warnings"])
 
@@ -392,7 +425,7 @@ def test_estimated_days_uses_each_variants_own_rate_not_averaged():
 
     result = significance.compute_significance([control, treatment], created_at, now=now)
     comparison = result["comparisons"][0]
-    assert comparison["status"] == "insufficient_data"
+    assert comparison["status"] == "underpowered"
 
     required_n = comparison["required_users_per_group"]
     assert required_n is not None
@@ -411,3 +444,81 @@ def test_estimated_days_uses_each_variants_own_rate_not_averaged():
 
     assert comparison["estimated_days_needed"] == pytest.approx(expected, rel=1e-9)
     assert comparison["estimated_days_needed"] > wrong_if_averaged * 3
+
+
+def _compare(control: dict, treatment: dict, days_ago: float = 7) -> dict:
+    created_at = (datetime.now(timezone.utc) - timedelta(days=days_ago)).isoformat()
+    return significance.compute_significance([control, treatment], created_at)["comparisons"][0]
+
+
+def test_min_detectable_effect_is_inverse_of_required_sample_size():
+    # REQ-17: min_detectable_effect is the smallest relative uplift that the
+    # current (smaller) group size can detect with power 0.80 / alpha 0.05,
+    # i.e. the same formula as required_sample_size_per_group solved for MDE.
+    control = {"name": "control", "users": 500, "conversions": 50, "conversion_rate": 0.10}
+    treatment = {"name": "treatment", "users": 600, "conversions": 55, "conversion_rate": 55 / 600}
+    mde = _compare(control, treatment)["min_detectable_effect"]
+
+    assert mde is not None
+    assert significance.required_sample_size_per_group(0.10, relative_mde=mde) <= 500
+    assert significance.required_sample_size_per_group(0.10, relative_mde=mde * 0.99) > 500
+
+
+def test_min_detectable_effect_reaches_platform_mde_at_required_size():
+    required_n = significance.required_sample_size_per_group(0.10)
+    control = {"name": "control", "users": required_n, "conversions": round(required_n * 0.10), "conversion_rate": 0.10}
+    treatment = dict(control, name="treatment")
+    comparison = _compare(control, treatment)
+
+    assert comparison["status"] == "ok"
+    assert comparison["min_detectable_effect"] <= significance.RELATIVE_MDE + 1e-6
+
+
+def test_min_detectable_effect_null_is_explained_when_a_group_has_no_users():
+    # REQ-17 + "null is always explained": treatment has no users yet.
+    control = {"name": "control", "users": 100, "conversions": 10, "conversion_rate": 0.10}
+    treatment = {"name": "treatment", "users": 0, "conversions": 0, "conversion_rate": 0.0}
+    comparison = _compare(control, treatment)
+
+    assert comparison["status"] == "insufficient_data"
+    assert comparison["min_detectable_effect"] is None
+    assert any("'treatment' has no observed users yet" in w for w in comparison["warnings"])
+
+
+def test_summary_for_significant_underpowered_result_names_direction_and_caveat():
+    # REQ-18: one plain-language sentence for a non-statistician.
+    control = {"name": "control", "users": 100, "conversions": 10, "conversion_rate": 0.10}
+    treatment = {"name": "treatment", "users": 100, "conversions": 40, "conversion_rate": 0.40}
+    summary = _compare(control, treatment)["summary"]
+
+    assert "'treatment' converts better than 'control'" in summary
+    assert "+300%" in summary
+    assert "statistically significant" in summary
+    assert "probably smaller" in summary
+
+
+def test_summary_for_not_significant_result_names_detectable_effect_and_days():
+    control = {"name": "control", "users": 300, "conversions": 30, "conversion_rate": 0.10}
+    treatment = {"name": "treatment", "users": 300, "conversions": 33, "conversion_rate": 0.11}
+    comparison = _compare(control, treatment, days_ago=3)
+    summary = comparison["summary"]
+
+    assert comparison["significant"] is False
+    assert "No statistically significant difference" in summary
+    assert f"+{round(comparison['min_detectable_effect'] * 100)}%" in summary
+    assert f"{math.ceil(comparison['estimated_days_needed'])} more days" in summary
+
+
+def test_summary_for_insufficient_data_says_comparison_is_not_possible_yet():
+    control = {"name": "control", "users": 100, "conversions": 10, "conversion_rate": 0.10}
+    treatment = {"name": "treatment", "users": 0, "conversions": 0, "conversion_rate": 0.0}
+    assert "Not enough data to compare 'treatment' with 'control' yet" in _compare(control, treatment)["summary"]
+
+
+def test_min_detectable_effect_null_is_explained_when_too_few_users_for_any_uplift():
+    control = {"name": "control", "users": 2, "conversions": 1, "conversion_rate": 0.5}
+    treatment = {"name": "treatment", "users": 2, "conversions": 1, "conversion_rate": 0.5}
+    comparison = _compare(control, treatment)
+
+    assert comparison["min_detectable_effect"] is None
+    assert any("minimum detectable effect" in w for w in comparison["warnings"])

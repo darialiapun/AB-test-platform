@@ -1,5 +1,25 @@
 # Контекст сессий
 
+## 2026-12-18: платформа для малого бизнеса — MDE 20%, `underpowered`, `min_detectable_effect`, `summary` (REQ-2, REQ-10, REQ-16…18, ADR 0003)
+
+**Зачем:** при MDE 10% платформа требовала 14 749 пользователей на группу при конверсии 10%, и малый бизнес видел бы только `insufficient_data`.
+
+**Решения владельца проекта:** (1) MDE выбирает платформа, а не владелец эксперимента — 20%; (2) показывать, какой эффект заметен на текущих данных; (3) вариант «б» — до набора объёма p-value показывается, с предупреждением о завышенном эффекте. Подбор MDE по наблюдаемой разнице отвергнут как порочный круг (post-hoc power). Записано в ADR 0003, ADR 0002 помечен как заменённый.
+
+**Red → green:**
+- REQ-2: `test_required_sample_size_uses_20_percent_relative_mde_and_80_percent_power` упал с `assert 6507 == 1680` → `RELATIVE_MDE = 0.20` → зелёный.
+- REQ-16 и REQ-10: 7 тестов (3 новых про `underpowered`, переписанный BH-тест, 3 теста `estimated_days_*` со сменой ожидаемого статуса) упали с `assert 'insufficient_data' == 'underpowered'` → реализация → зелёные.
+- REQ-17 и REQ-18: 6 новых тестов упали с `KeyError: 'min_detectable_effect'` / `KeyError: 'summary'` → реализация → зелёные.
+- `test_min_detectable_effect_null_is_explained_when_too_few_users_for_any_uplift` написан после кода и прошёл сразу; проверен ручной мутацией (текст предупреждения заменён → тест упал → код возвращён → зелёный).
+- Итог: `make test` 38 passed, `make test-perf` 1 passed.
+
+**Переписанные тесты:** `test_api_warns_when_sample_size_insufficient` → `test_underpowered_comparison_still_reports_p_value_and_required_size` (на 10 vs 10 пользователей теперь `underpowered` с p-value); `test_bh_family_excludes_insufficient_data_comparisons` → `test_bh_family_includes_underpowered_and_excludes_insufficient_data` (4 варианта: `ok`, `underpowered`, пустой).
+
+**Открытые вопросы:**
+- Расхождение REQ-6 с кодом (было до этой сессии, не исправлялось): REQ-6 говорит, что при 0 конверсий у контроля (и пользователях в обеих группах) статус `insufficient_data`, а код считает тест (`ok`/`underpowered`) с предупреждением «proceeding with the test anyway». Тест покрывает только ветку «у контроля 0 пользователей». Нужно решить, что верно, и привести спеку или код в соответствие.
+- Подглядывание (peeking): владелец, который смотрит `/results` каждый день и останавливается на первом значимом `underpowered`, завышает долю ложных открытий. Полное решение — последовательное тестирование, отдельная задача.
+- `summary` и `warnings` на английском, как и остальные сообщения API. Если интерфейс будет на русском — переводить на стороне фронтенда или добавлять локализацию.
+
 ## 2026-12-18: REQ-15 — `GET /health`, `.env.example` (хвосты занятия 2)
 
 **Что сделано:** добавлен `GET /health` → 200 `{"status": "ok"}` (liveness, без обращения к SQLite). Добавлен `.env.example` с единственной настройкой `AB_TEST_DB_PATH`; `.env` внесён в `.gitignore`; `make run` подхватывает `.env` через `uvicorn --env-file`, если файл существует.

@@ -13,7 +13,8 @@ Built during the Agentic Engineering course (MIPT, Fall 2026) using spec-driven 
 * **Deterministic bucketing:** a user's variant is computed by hashing (`sha256` of `user_id + experiment_id`), with no stored state — the same user always lands in the same variant.
 * **Automatic choice of statistical test:** z-test or Fisher's exact test, depending on the amount of data in the group (threshold: `np < 5` or `n(1-p) < 5` → Fisher), so the normal approximation is not trusted on small samples.
 * **Honest null:** when there is not enough data for a conclusion (zero conversion in control, an experiment that is too young, a skewed sample ratio), the service returns `status = "insufficient_data"` or `srm = null` together with the reason.
-* **Multiple comparisons correction:** with several treatment variants — Benjamini–Hochberg (FDR), with a comparison "family" that correctly excludes `insufficient_data` (see REQ-10 in [spec.md](spec.md)).
+* **Multiple comparisons correction:** with several treatment variants — Benjamini–Hochberg (FDR), with a comparison "family" that includes every comparison that was actually tested and excludes `insufficient_data` (see REQ-10 in [spec.md](spec.md)).
+* **Works for small products:** the platform itself fixes the minimum detectable effect at +20% (no statistics knowledge needed from the owner). Below the required sample size the test is still run (`status = "underpowered"`), with a warning that a significant effect is probably overestimated; every comparison says which uplift is detectable with the data so far (`min_detectable_effect`) and gives a one-sentence plain-language `summary`. See [ADR 0003](docs/adr/0003-platform-chosen-mde-20-and-underpowered-results.md).
 * **Sample ratio mismatch detector (optional):** `?check_srm=true` — a chi-square test of whether the actual distribution of users across variants matches the configured weights; strict threshold `p < 0.01`.
 * **Test duration estimate:** if there is not yet enough power, `/results` calculates `estimated_days_needed` based on each variant's own enrolment rate.
 
@@ -41,9 +42,9 @@ Swagger documentation is available at `/docs` after `make run`.
 
 ## How it is verified
 
-30 tests: 29 in `make test`, plus a separate load test (`make test-perf`), which is excluded from the regular run so as not to make it flaky. The statistical formulas are checked against reference libraries — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — to within 0.001.
+39 tests: 38 in `make test`, plus a separate load test (`make test-perf`), which is excluded from the regular run so as not to make it flaky. The statistical formulas are checked against reference libraries — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — to within 0.001.
 
-Every behaviour is formalised as an EARS requirement (REQ-1…15; Ubiquitous / Event-driven / Unwanted behaviour / Optional feature templates) with Gherkin acceptance criteria in [spec.md §3.2](spec.md), and decisions with a non-trivial rationale have separate ADRs in [docs/adr/](docs/adr/) (for example, why the confidence interval is always computed with the Wald method, even when Fisher's test is chosen for the p-value).
+Every behaviour is formalised as an EARS requirement (REQ-1…18; Ubiquitous / Event-driven / Unwanted behaviour / Optional feature templates) with Gherkin acceptance criteria in [spec.md §3.2](spec.md), and decisions with a non-trivial rationale have separate ADRs in [docs/adr/](docs/adr/) (for example, why the confidence interval is always computed with the Wald method, even when Fisher's test is chosen for the p-value).
 
 ## Tech stack
 
@@ -76,7 +77,8 @@ The backend works: experiment creation, bucketing, events, conversion, statistic
 * **Детерминированный бакетинг:** вариант для пользователя вычисляется хэшем (`sha256` от `user_id + experiment_id`), без хранения состояния — один и тот же пользователь всегда попадает в один и тот же вариант.
 * **Автоматический выбор статтеста:** z-test или точный тест Фишера — в зависимости от объёма данных в группе (порог: `np < 5` или `n(1-p) < 5` → Фишер), чтобы не доверять нормальному приближению на малых выборках.
 * **Honest null:** если данных недостаточно для вывода (нулевая конверсия контроля, слишком юный эксперимент, скошенный sample ratio) — сервис возвращает `status = "insufficient_data"` или `srm = null` с объяснением причины.
-* **Поправка на множественные сравнения:** при нескольких тестовых вариантах — Бенджамини-Хохберга (FDR), с «семьёй» сравнений, корректно исключающей `insufficient_data` (см. REQ-10 в [spec.md](spec.md)).
+* **Поправка на множественные сравнения:** при нескольких тестовых вариантах — Бенджамини-Хохберга (FDR), с «семьёй» сравнений, куда входят все реально посчитанные сравнения и не входят `insufficient_data` (см. REQ-10 в [spec.md](spec.md)).
+* **Подходит малым продуктам:** минимальный заметный эффект (+20%) задаёт сама платформа, владельцу не нужно разбираться в статистике. Пока объём выборки меньше необходимого, тест всё равно считается (`status = "underpowered"`) с предупреждением, что значимый эффект, скорее всего, завышен; в каждом сравнении есть `min_detectable_effect` (какой прирост заметен на уже собранных данных) и `summary` — вывод одной фразой. См. [ADR 0003](docs/adr/0003-platform-chosen-mde-20-and-underpowered-results.md).
 * **Детектор sample ratio mismatch (опционально):** `?check_srm=true` — хи-квадрат тест на соответствие фактического распределения пользователей по вариантам заданным весам; строгий порог `p < 0.01`.
 * **Оценка времени теста:** если мощности пока не хватает, `/results` считает `estimated_days_needed` по собственному темпу набора каждого варианта.
 
@@ -104,9 +106,9 @@ Swagger-документация после `make run` — на `/docs`.
 
 ## Как это проверяется
 
-30 тестов: 29 в `make test`, и отдельный нагрузочный тест (`make test-perf`, не входит в обычный прогон, чтобы не делать его нестабильным. Статистические формулы сверяются с эталонными библиотеками — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — с точностью до 0.001.
+39 тестов: 38 в `make test`, и отдельный нагрузочный тест (`make test-perf`, не входит в обычный прогон, чтобы не делать его нестабильным. Статистические формулы сверяются с эталонными библиотеками — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — с точностью до 0.001.
 
-Каждое поведение формализовано как EARS-требование (REQ-1…15, шаблоны Ubiquitous / Event-driven / Unwanted behavior / Optional feature) с Гёркин-критериями приёмки в [spec.md §3.2](spec.md), и для решений с нетривиальным обоснованием — отдельные ADR в [docs/adr/](docs/adr/) (например, почему доверительный интервал всегда считается по Wald, даже когда для p-value выбран Фишер).
+Каждое поведение формализовано как EARS-требование (REQ-1…18, шаблоны Ubiquitous / Event-driven / Unwanted behavior / Optional feature) с Гёркин-критериями приёмки в [spec.md §3.2](spec.md), и для решений с нетривиальным обоснованием — отдельные ADR в [docs/adr/](docs/adr/) (например, почему доверительный интервал всегда считается по Wald, даже когда для p-value выбран Фишер).
 
 ## Технологии
 
