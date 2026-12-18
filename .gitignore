@@ -12,3 +12,4 @@ venv/
 !.claude/agents/
 .env
 .hypothesis/
+mutants/

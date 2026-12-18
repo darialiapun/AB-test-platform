@@ -14,3 +14,11 @@ files = ["app", "demo"]
 [[tool.mypy.overrides]]
 module = ["scipy.*", "statsmodels.*"]
 ignore_missing_imports = true
+
+[tool.mutmut]
+# Mutate the statistics and bucketing - the code whose correctness the platform sells.
+source_paths = ["app/"]
+do_not_mutate = ["app/main.py", "app/storage.py", "app/schemas.py"]
+also_copy = ["conftest.py", "pytest.ini", "demo/"]
+# The simulator scenarios (10 000 users) and the perf test are too slow to rerun per mutant.
+pytest_add_cli_args_test_selection = ["tests/", "-m", "not perf", "--ignore=tests/test_simulator.py", "--ignore=tests/test_agent_hooks.py"]

@@ -300,14 +300,9 @@ def _summary(comparison: dict[str, Any], control: dict[str, Any], treatment: dic
 
     if comparison["significant"]:
         direction = "better" if treatment["conversion_rate"] > control["conversion_rate"] else "worse"
-        if control["conversion_rate"] > 0:
-            relative = (treatment["conversion_rate"] - control["conversion_rate"]) / control[
-                "conversion_rate"
-            ]
-            size = f"{relative * 100:+.0f}%"
-        else:
-            diff_pp = (treatment["conversion_rate"] - control["conversion_rate"]) * 100
-            size = f"{diff_pp:+.1f} percentage points"
+        # A tested comparison always has a control rate strictly between 0 and 1 (REQ-6).
+        relative = (treatment["conversion_rate"] - control["conversion_rate"]) / control["conversion_rate"]
+        size = f"{relative * 100:+.0f}%"
         text = (
             f"'{t_name}' converts {direction} than '{c_name}' ({size}), and the difference is "
             "statistically significant."
