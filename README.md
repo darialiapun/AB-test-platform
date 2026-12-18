@@ -95,6 +95,7 @@ FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · ruff · myp
 - Specification: [spec.md](spec.md) — API contract, data model, formal requirements, what the tests prove
 - Glossary: [GLOSSARY.md](GLOSSARY.md) — project terms (e.g. what exactly "control" means in this service)
 - ADRs: [docs/adr/](docs/adr/) — rationale for non-trivial statistical decisions
+- Course map: [docs/course-map.md](docs/course-map.md) — where each lesson of the course lives in the repo
 - Testing strategy: [docs/testing/](docs/testing/README.md) — layers of checks, requirement → test map, what is deliberately not tested
 - Security: [docs/security.md](docs/security.md) — what is protected and what is deliberately not
 - Agent roles: [docs/agent-roles.md](docs/agent-roles.md)
@@ -202,6 +203,7 @@ FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · ruff · myp
 - Спецификация: [spec.md](spec.md) — контракт API, модель данных, формальные требования, что доказывается тестами
 - Глоссарий: [GLOSSARY.md](GLOSSARY.md) — термины проекта (например, что именно значит «контроль» в этом сервисе)
 - ADR: [docs/adr/](docs/adr/) — обоснование нетривиальных статистических решений
+- Карта курса: [docs/course-map.md](docs/course-map.md) — где в репозитории результат каждого занятия
 - Стратегия тестирования: [docs/testing/](docs/testing/README.md) — слои проверок, карта «требование → тест», что сознательно не проверяем
 - Безопасность: [docs/security.md](docs/security.md) — что защищено и что сознательно нет
 - Роли агентов: [docs/agent-roles.md](docs/agent-roles.md)
