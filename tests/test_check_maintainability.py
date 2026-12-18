@@ -40,3 +40,12 @@ def test_repository_passes_default_threshold() -> None:
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "app/significance.py" in result.stdout
+
+
+def test_nothing_to_measure_is_an_error_not_a_pass(tmp_path: Path) -> None:
+    # A mistyped directory must not turn the gate into "OK: 0 files".
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), str(tmp_path / "no_such_dir")], capture_output=True, text=True
+    )
+    assert result.returncode == 2
+    assert "no Python files" in result.stderr

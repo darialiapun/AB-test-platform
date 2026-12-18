@@ -35,7 +35,7 @@ The full contract with request/response examples is in [spec.md](spec.md#3-ко�
 ```bash
 make install   # python3 -m pip install -r requirements.txt
 make test      # full test suite (excluding the perf test)
-make check     # ruff + mypy --strict + tests (needs make install-dev)
+make check     # ruff + mypy --strict + tests + maintainability index (needs make install-dev)
 make security  # Bandit, pip-audit, secret scan
 make install-hooks  # pre-commit hook that blocks committing tokens and .env
 make run       # run locally (uvicorn, --reload)
@@ -72,7 +72,7 @@ In the small-business run the true uplift is +80%, the platform sees +102% — e
 
 ## How it is verified
 
-155 tests: 154 in `make test`, plus a separate load test (`make test-perf`), which is excluded from the regular run so as not to make it flaky. The statistical formulas are checked against reference libraries — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — to within 0.001.
+159 tests: 158 in `make test`, plus a separate load test (`make test-perf`), which is excluded from the regular run so as not to make it flaky. The statistical formulas are checked against reference libraries — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — to within 0.001.
 
 Deterministic checks on top of the tests:
 
@@ -82,7 +82,7 @@ Deterministic checks on top of the tests:
 * Mutation testing (`python3 -m mutmut run`, about 15 minutes) over the statistics and bucketing code: of 705 mutants, 656 are killed by the suite, and 4 more by a test added after the last run; the remaining survivors are equivalent mutations (for example `>` → `>=` where equality cannot happen). Gaps it found are closed by `tests/test_mutation_findings.py`.
 * `make security` — Bandit (code), pip-audit (known vulnerabilities in the pinned dependencies) and a secret scan of every tracked file; the same scanner runs as a pre-commit hook. Threat model and known gaps: [docs/security.md](docs/security.md).
 
-CI (GitHub Actions) runs lint, typecheck, tests, `make security` and the Docker smoke test on every push and pull request; `main` accepts only commits with a green CI.
+CI (GitHub Actions) runs lint, typecheck, tests, the maintainability index, `make security` and the Docker smoke test on every push and pull request; `main` accepts only commits whose required CI checks are green.
 
 Every behaviour is formalised as an EARS requirement (REQ-1…18; Ubiquitous / Event-driven / Unwanted behaviour / Optional feature templates) with Gherkin acceptance criteria in [spec.md §3.2](spec.md), and decisions with a non-trivial rationale have separate ADRs in [docs/adr/](docs/adr/) (for example, why the confidence interval is always computed with the Wald method, even when Fisher's test is chosen for the p-value).
 
@@ -142,7 +142,7 @@ The backend works: experiment creation, bucketing, events, conversion, statistic
 ```bash
 make install   # python3 -m pip install -r requirements.txt
 make test      # полный набор тестов (без perf-теста)
-make check     # ruff + mypy --strict + тесты (нужен make install-dev)
+make check     # ruff + mypy --strict + тесты + индекс поддерживаемости (нужен make install-dev)
 make security  # Bandit, pip-audit, поиск секретов
 make install-hooks  # pre-commit хук: не даёт закоммитить токен или .env
 make run       # запустить локально (uvicorn, --reload)
@@ -179,7 +179,7 @@ python3 -m demo.simulate --scenario ab --base-url http://127.0.0.1:8000   # пр
 
 ## Как это проверяется
 
-155 тестов: 154 в `make test`, и отдельный нагрузочный тест (`make test-perf`, не входит в обычный прогон, чтобы не делать его нестабильным). Статистические формулы сверяются с эталонными библиотеками — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — с точностью до 0.001.
+159 тестов: 158 в `make test`, и отдельный нагрузочный тест (`make test-perf`, не входит в обычный прогон, чтобы не делать его нестабильным). Статистические формулы сверяются с эталонными библиотеками — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — с точностью до 0.001.
 
 Детерминированные проверки поверх тестов:
 
@@ -189,7 +189,7 @@ python3 -m demo.simulate --scenario ab --base-url http://127.0.0.1:8000   # пр
 * Мутационное тестирование (`python3 -m mutmut run`, около 15 минут) кода статистики и бакетинга: из 705 мутантов набор убивает 656, ещё 4 — тестом, добавленным после последнего прогона; оставшиеся выжившие — эквивалентные мутации (например, `>` → `>=` там, где равенство невозможно). Найденные дыры закрыты тестами в `tests/test_mutation_findings.py`.
 * `make security` — Bandit (код), pip-audit (известные уязвимости в закреплённых зависимостях) и поиск секретов во всех файлах репозитория; тот же сканер работает как pre-commit хук. Модель угроз и известные пробелы — [docs/security.md](docs/security.md).
 
-CI (GitHub Actions) на каждый push и pull request запускает линтер, mypy, тесты, `make security` и smoke-тест Docker-образа; в `main` попадают только коммиты с зелёным CI.
+CI (GitHub Actions) на каждый push и pull request запускает линтер, mypy, тесты, индекс поддерживаемости, `make security` и smoke-тест Docker-образа; в `main` попадают только коммиты с зелёными обязательными проверками CI.
 
 Каждое поведение формализовано как EARS-требование (REQ-1…18, шаблоны Ubiquitous / Event-driven / Unwanted behavior / Optional feature) с Гёркин-критериями приёмки в [spec.md §3.2](spec.md), и для решений с нетривиальным обоснованием — отдельные ADR в [docs/adr/](docs/adr/) (например, почему доверительный интервал всегда считается по Wald, даже когда для p-value выбран Фишер).
 

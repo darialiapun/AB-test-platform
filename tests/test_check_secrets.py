@@ -86,3 +86,36 @@ def test_repository_has_no_secrets() -> None:
         [sys.executable, str(SCRIPT), "--all"], capture_output=True, text=True, cwd=SCRIPT.parent.parent
     )
     assert result.returncode == 0, result.stderr
+
+
+def _git_repo_with(tmp_path: Path, name: str, content: str) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    (repo / name).write_text(content)
+    subprocess.run(["git", "add", name], cwd=repo, check=True)
+    return repo
+
+
+def test_non_ascii_file_names_are_scanned_in_all_and_staged_modes(tmp_path: Path) -> None:
+    # git quotes non-ASCII paths by default ("\320\272..."); the scanner must not
+    # silently skip such a file (--all) or crash on it (--staged).
+    repo = _git_repo_with(tmp_path, "настройки.py", "TOKEN = '" + FAKE_SECRETS["AWS access key id"] + "'\n")
+    for mode in ("--all", "--staged"):
+        result = subprocess.run([sys.executable, str(SCRIPT), mode], capture_output=True, text=True, cwd=repo)
+        assert result.returncode == 1, (mode, result.stderr)
+        assert "настройки.py: line 1: AWS access key id" in result.stderr, mode
+
+
+def test_cli_fails_on_a_missing_file_instead_of_passing(tmp_path: Path) -> None:
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), str(tmp_path / "no_such_file.py")], capture_output=True, text=True
+    )
+    assert result.returncode == 2
+    assert "cannot read" in result.stderr
+
+
+def test_cli_without_arguments_is_a_usage_error() -> None:
+    result = subprocess.run([sys.executable, str(SCRIPT)], capture_output=True, text=True)
+    assert result.returncode == 2
+    assert "usage" in result.stderr.lower()

@@ -6,11 +6,13 @@ import sys
 
 problems = []
 
-try:
-    socket.create_connection(("pypi.org", 443), timeout=3).close()
-    problems.append("network: reached pypi.org:443")
-except OSError:
-    pass
+# By name and by raw IP: a DNS failure alone would not prove there is no egress.
+for host in ("pypi.org", "1.1.1.1"):
+    try:
+        socket.create_connection((host, 443), timeout=3).close()
+        problems.append(f"network: reached {host}:443")
+    except OSError:
+        pass
 
 try:
     with open("/work/sandbox_escape_probe.txt", "w") as file:

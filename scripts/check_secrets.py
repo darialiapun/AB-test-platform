@@ -51,28 +51,48 @@ def _git(*args: str) -> str:
 
 def _staged_files() -> dict[str, str]:
     """Path -> content as it will be committed (the index, not the working tree)."""
-    paths = _git("diff", "--cached", "--name-only", "--diff-filter=ACMR").splitlines()
-    return {path: _git("show", f":{path}") for path in paths}
+    return {
+        path: _git("show", f":{path}")
+        for path in _git_paths("diff", "--cached", "--name-only", "--diff-filter=ACMR")
+    }
 
 
-def _read(paths: list[str]) -> dict[str, str]:
+def _git_paths(*args: str) -> list[str]:
+    """Paths from git, NUL-separated: without -z git C-quotes non-ASCII names
+    ("\\320\\272..."), which then cannot be opened or shown."""
+    return [path for path in _git(*args, "-z").split("\0") if path]
+
+
+def _read(paths: list[str], *, missing_ok: bool) -> dict[str, str]:
+    """Missing files are skipped only for tracked files deleted from the working tree;
+    a file named on the command line must exist, otherwise the scan would pass vacuously."""
     contents = {}
     for path in paths:
         try:
             with open(path, encoding="utf-8") as file:
                 contents[path] = file.read()
-        except (UnicodeDecodeError, FileNotFoundError, IsADirectoryError):
-            contents[path] = ""  # binary or vanished: only the file name is checked
+        except UnicodeDecodeError:
+            contents[path] = ""  # binary: only the file name is checked
+        except OSError as error:
+            if not missing_ok:
+                raise SystemExit(f"check_secrets: cannot read {path}: {error.strerror}") from None
     return contents
 
 
 def main(argv: list[str]) -> int:
-    if argv == ["--staged"]:
-        files = _staged_files()
-    elif argv == ["--all"]:
-        files = _read(_git("ls-files").splitlines())
-    else:
-        files = _read(argv)
+    if not argv:
+        print("usage: check_secrets.py --staged | --all | FILE...", file=sys.stderr)
+        return 2
+    try:
+        if argv == ["--staged"]:
+            files = _staged_files()
+        elif argv == ["--all"]:
+            files = _read(_git_paths("ls-files"), missing_ok=True)
+        else:
+            files = _read(argv, missing_ok=False)
+    except SystemExit as error:
+        print(error, file=sys.stderr)
+        return 2
 
     problems = []
     for path, text in files.items():

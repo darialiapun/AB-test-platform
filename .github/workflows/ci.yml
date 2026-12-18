@@ -1,5 +1,5 @@
-# The same gate as `make check` locally: ruff, mypy --strict, the test suite.
-# Plus make security: Bandit, pip-audit, secret scan.
+# The same gate as `make check` locally (ruff, mypy --strict, tests, maintainability index),
+# plus make security (dependency names, Bandit, pip-audit, secret scan) and the Docker smoke test.
 # The perf test and mutmut are deliberately left out (see AGENTS.md, «Проверки»).
 name: CI
 

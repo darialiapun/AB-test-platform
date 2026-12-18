@@ -3,6 +3,7 @@
 # no Linux capabilities, no privilege escalation, non-root, writable /tmp only.
 #   sh scripts/sandbox.sh python3 -m pytest -m "not perf"
 set -eu
+cd "$(dirname "$0")/.."   # repository root, whatever the caller's directory
 IMAGE=ab-test-sandbox
 NETWORK=${SANDBOX_NETWORK:-none}   # the probe's red run sets this to "bridge"
 

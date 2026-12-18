@@ -31,7 +31,7 @@
 | Нагрузка | `make test-perf` (`tests/test_performance.py`) | `/results` медленнее 5 с на 50 000 событий (REQ-11) | Только если трогали `/results` или `app/storage.py` | ~1 мин |
 | Мутационное | `python3 -m mutmut run` | Слабые тесты: изменение кода, которое ни один тест не замечает | После новой логики в статистике или бакетинге | ~15 мин |
 
-CI (`.github/workflows/ci.yml`) запускает `lint`, `typecheck`, `test`, `mi`, `security` и `docker-smoke` на каждый push и pull request; в `main` попадает только код с зелёным CI.
+CI (`.github/workflows/ci.yml`) запускает `lint`, `typecheck`, `test`, `mi`, `security` и `docker-smoke` на каждый push и pull request; в `main` попадает только код с зелёными обязательными проверками (ruleset на GitHub: обязательна задача `check`; задачу `docker` владелец может сделать обязательной в Settings → Rules).
 
 ## Требования → тесты
 

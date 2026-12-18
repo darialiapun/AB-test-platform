@@ -51,7 +51,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     roots = args.paths or [ROOT / name for name in DEFAULT_DIRS]
-    scores = measure(collect_files(roots))
+    files = collect_files(roots)
+    if not files:
+        print(f"no Python files under {' '.join(map(str, roots))}", file=sys.stderr)
+        return 2
+    scores = measure(files)
 
     width = max([len(display(path)) for path, _ in scores] + [4])
     print(f"{'file':<{width}}  {'MI':>6}  rank")

@@ -4,7 +4,7 @@
 
 ## Проверки
 
-- `make check` — ruff (`make lint`) + mypy --strict (`make typecheck`) + `make test`; должен быть зелёным перед тем, как считать задачу сделанной. Инструменты — `make install-dev`.
+- `make check` — ruff (`make lint`) + mypy --strict (`make typecheck`) + `make test` + индекс поддерживаемости (`make mi`); должен быть зелёным перед тем, как считать задачу сделанной. Инструменты — `make install-dev`.
 - `make mi` — индекс поддерживаемости radon по `app/`, `demo/`, `scripts/`; падает, если у файла MI < 20 (ниже ранга A). Входит в `make check`.
 - `make test-determinism` — набор дважды подряд и один раз в обратном порядке (`--reverse`); Hypothesis работает в режиме `derandomize`, поэтому прогоны одинаковы.
 - `python3 -m mutmut run` — мутационная проверка `app/` (кроме `main.py`, `storage.py`, `schemas.py`), ~15 минут, вне `make test`. Новая логика в статистике или бакетинге → прогнать и разобрать выживших; найденные дыры закрывать тестами в `tests/test_mutation_findings.py`.

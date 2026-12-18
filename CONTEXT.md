@@ -1,5 +1,22 @@
 # Контекст сессий
 
+## 2026-12-18: AI-ревью ветки (занятие 12) и исправления
+
+**Как:** скилл `code-review` по `origin/main...HEAD` — два субагента параллельно: «стандарты» (AGENTS.md + базовые запахи кода по Фаулеру) и «спецификация» (обещания `docs/security.md`, `docs/testing/`, README, `spec.md`).
+
+**Найдено и исправлено (red → green):**
+- Сканер секретов пропускал файлы с не-ASCII именами: git по умолчанию экранирует их (`"\320\272..."`), в режиме `--all` файл не открывался и молча считался пустым, в `--staged` хук падал. Тест `test_non_ascii_file_names_are_scanned_in_all_and_staged_modes` упал: `AssertionError: ('--all', '')`. Исправлено чтением путей через `git ... -z`.
+- Сканер секретов без аргументов или с опечаткой в пути выходил с 0: `assert 0 == 2` в двух новых тестах → теперь код 2 и «usage» / «cannot read».
+- `make mi` с несуществующей папкой печатал «OK: 0 files»: `assert 0 == 2` → теперь код 2 и «no Python files».
+- smoke-тест Docker: `trap` до запуска контейнера, порт только на `127.0.0.1`, логи контейнера при ошибке, проверка, что `significance` не `null`, uid проверяется у процесса PID 1. Красный прогон без `USER abtest`: `Docker smoke test failed: the service runs as root inside the container`.
+- Проба песочницы проверяет сеть и по имени, и по IP (`1.1.1.1`), а не только DNS; `sandbox.sh` переходит в корень репозитория.
+- `pip-audit` теперь проверяет и `requirements-dev.txt` (так было написано в `docs/security.md`, но не делалось).
+- `spec.md` REQ-9: вместо «отдельный тест не предлагается» — ссылка на новый тест; описания `make check` и CI в AGENTS.md, README, project-card дополнены `make mi`; формулировка «в `main` только с зелёным CI» уточнена: обязательна задача `check`, `docker` — пока нет.
+
+**Не исправлено (суждения ревью, оставлены сознательно):** одинаковая форма `main()` у двух сканеров (две копии по 6 строк — дешевле, чем общий модуль); `scripts/` не проверяется mypy; у пробы песочницы стена «не root» не показана красной отдельно (пользователь `agent` задан в `sandbox/Dockerfile`); pytest попадает в продовый образ, потому что стоит в `requirements.txt`.
+
+Итог: `make test` 158 passed, `make security`, `make docker-smoke`, `make sandbox-probe` зелёные.
+
 ## 2026-12-18: занятие 9 — два агента параллельно в git worktree; песочница агента (занятия 10, 12)
 
 **Оркестрация.** Две независимые задачи отданы двум субагентам одновременно, каждому в свой worktree (записи A и B ниже): A — индекс поддерживаемости (`make mi`), B — проверка зависимостей на typosquatting. Оба работали около 1–2 минут параллельно, оркестратор в это время писал скилл `testing-docs` и песочницу.
@@ -12,7 +29,7 @@
 
 **Песочница агента.** `scripts/sandbox.sh` + `sandbox/Dockerfile`: `--network none`, репозиторий `:ro`, `--read-only` + tmpfs `/tmp`, `--cap-drop ALL`, `no-new-privileges`, `--memory 2g`, `--pids-limit 256`, пользователь uid 1000. `make sandbox-test`, `make sandbox-probe`.
 - Red: `SANDBOX_NETWORK=bridge make sandbox-probe` → `Sandbox is leaking: network: reached pypi.org:443` (запись в репозиторий не прошла и так — файл не появился).
-- Green: `Sandbox holds: no network, repository read-only, not root.`; весь набор внутри песочницы — `140 passed`.
+- Green: `Sandbox holds: no network, repository read-only, not root.`; весь набор внутри песочницы — `140 passed` (до слияния веток агентов); после слияния и правок по ревью — `158 passed`.
 
 **Модель угроз для агентов** — раздел в `docs/security.md`: непрямые промпт-инъекции, MCP (`context7`, чек-лист подключения), усталость от подтверждений, самоотключение защит, чужой код, slopsquatting.
 
