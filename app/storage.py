@@ -106,6 +106,29 @@ def get_experiment(db_path: str, experiment_id: str) -> dict[str, Any] | None:
     }
 
 
+def list_experiments(db_path: str) -> list[dict[str, Any]]:
+    """All experiments, newest first, with the number of users that got a variant."""
+    with _connect(db_path) as conn:
+        users_rows = conn.execute(
+            "SELECT experiment_id, COUNT(*) AS users FROM assignments GROUP BY experiment_id"
+        ).fetchall()
+        rows = conn.execute(
+            "SELECT numeric_id, name, variants, status, created_at FROM experiments ORDER BY numeric_id DESC"
+        ).fetchall()
+    users = {row["experiment_id"]: row["users"] for row in users_rows}
+    return [
+        {
+            "id": _experiment_id(row["numeric_id"]),
+            "name": row["name"],
+            "variants": json.loads(row["variants"]),
+            "status": row["status"],
+            "created_at": row["created_at"],
+            "users": users.get(_experiment_id(row["numeric_id"]), 0),
+        }
+        for row in rows
+    ]
+
+
 def get_assignment(db_path: str, experiment_id: str, user_id: str) -> str | None:
     with _connect(db_path) as conn:
         row = conn.execute(
