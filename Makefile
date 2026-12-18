@@ -13,6 +13,7 @@ install-hooks:
 # Lesson 9/12: code scan (Bandit), known vulnerabilities in dependencies (pip-audit),
 # secrets in every tracked file. pip-audit needs network access.
 security:
+	python3 scripts/check_dependencies.py
 	python3 -m bandit -r app demo scripts -q
 	python3 -m pip_audit -r requirements.txt
 	python3 scripts/check_secrets.py --all
