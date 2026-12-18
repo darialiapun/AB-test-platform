@@ -5,3 +5,12 @@ target-version = "py312"
 [tool.ruff.lint]
 # E/W pycodestyle, F pyflakes, I isort, B bugbear, UP pyupgrade, SIM simplify
 select = ["E", "W", "F", "I", "B", "UP", "SIM"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+files = ["app", "demo"]
+
+[[tool.mypy.overrides]]
+module = ["scipy.*", "statsmodels.*"]
+ignore_missing_imports = true

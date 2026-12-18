@@ -1,4 +1,4 @@
-.PHONY: install install-dev lint test test-perf run demo
+.PHONY: install install-dev lint typecheck check test test-perf run demo
 
 install:
 	python3 -m pip install -r requirements.txt
@@ -9,6 +9,11 @@ install-dev:
 lint:
 	python3 -m ruff check .
 	python3 -m ruff format --check .
+
+typecheck:
+	python3 -m mypy
+
+check: lint typecheck test
 
 test:
 	python3 -m pytest -m "not perf"

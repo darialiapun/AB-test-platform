@@ -1,11 +1,13 @@
 import json
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from typing import Any
 
 
 @contextmanager
-def _connect(db_path: str):
+def _connect(db_path: str) -> Iterator[sqlite3.Connection]:
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     try:
@@ -66,7 +68,7 @@ def _numeric_id(experiment_id: str) -> int | None:
         return None
 
 
-def create_experiment(db_path: str, name: str, variants: list[dict]) -> dict:
+def create_experiment(db_path: str, name: str, variants: list[dict[str, Any]]) -> dict[str, Any]:
     created_at = datetime.now(UTC).isoformat()
     with _connect(db_path) as conn:
         cursor = conn.execute(
@@ -74,6 +76,8 @@ def create_experiment(db_path: str, name: str, variants: list[dict]) -> dict:
             (name, json.dumps(variants), created_at, "running"),
         )
         numeric_id = cursor.lastrowid
+    if numeric_id is None:
+        raise RuntimeError("SQLite did not return an id for the new experiment")
     return {
         "id": _experiment_id(numeric_id),
         "name": name,
@@ -82,7 +86,7 @@ def create_experiment(db_path: str, name: str, variants: list[dict]) -> dict:
     }
 
 
-def get_experiment(db_path: str, experiment_id: str) -> dict | None:
+def get_experiment(db_path: str, experiment_id: str) -> dict[str, Any] | None:
     numeric_id = _numeric_id(experiment_id)
     if numeric_id is None:
         return None
@@ -130,7 +134,7 @@ def create_event(db_path: str, experiment_id: str, user_id: str, event_type: str
         )
 
 
-def get_results(db_path: str, experiment_id: str, variant_names: list[str]) -> list[dict]:
+def get_results(db_path: str, experiment_id: str, variant_names: list[str]) -> list[dict[str, Any]]:
     with _connect(db_path) as conn:
         users_rows = conn.execute(
             "SELECT variant, COUNT(*) AS users FROM assignments WHERE experiment_id = ? GROUP BY variant",

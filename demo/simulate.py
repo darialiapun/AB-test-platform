@@ -19,12 +19,13 @@ import random
 import sys
 import tempfile
 from collections.abc import Iterator
+from typing import Any
 
 import httpx
 
 # Demo scenarios, see specs/001-demo-simulator/plan.md. Each one shows a
 # different behaviour of /results with the default seed.
-SCENARIOS: dict[str, dict] = {
+SCENARIOS: dict[str, dict[str, Any]] = {
     # Small product, big effect: test already significant, but underpowered.
     "small-business": {"users": 1000, "rates": {"control": 0.10, "treatment": 0.18}},
     # Enough users and a real effect: status ok, significant.
@@ -64,7 +65,7 @@ def create_experiment(client: httpx.Client, rates: dict[str, float], name: str =
     variants = [{"name": n, "weight": base + (remainder if i == 0 else 0)} for i, n in enumerate(names)]
     response = client.post("/experiments", json={"name": name, "variants": variants})
     response.raise_for_status()
-    return response.json()["id"]
+    return str(response.json()["id"])
 
 
 def simulate(

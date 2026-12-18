@@ -1,5 +1,6 @@
 import math
 from datetime import UTC, datetime
+from typing import Any
 
 from scipy.stats import fisher_exact, norm
 
@@ -45,7 +46,8 @@ def min_detectable_effect(baseline_rate: float, users_per_group: int) -> float |
     if baseline_rate <= 0 or baseline_rate >= 1 or users_per_group <= 0:
         return None
     max_mde = 1 / baseline_rate - 1  # uplift that takes the target rate to 100%
-    if required_sample_size_per_group(baseline_rate, max_mde) > users_per_group:
+    required_at_max = required_sample_size_per_group(baseline_rate, max_mde)
+    if required_at_max is None or required_at_max > users_per_group:
         return None
     low, high = 0.0, max_mde  # invariant: high is detectable, low is not
     for _ in range(60):
@@ -118,10 +120,10 @@ def _rate_per_day(users: int, elapsed_days: float) -> float:
 
 
 def compute_significance(
-    variant_results: list[dict],
+    variant_results: list[dict[str, Any]],
     created_at: str,
     now: datetime | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """variant_results[0] is treated as control; the rest are treatments
     compared only against it. Control is positional: whichever variant was
     first in the experiment's variant list at creation time, by name."""
@@ -182,8 +184,11 @@ def compute_significance(
 
 
 def _compare_to_control(
-    control: dict, treatment: dict, control_rate_per_day: float, treatment_rate_per_day: float
-) -> dict:
+    control: dict[str, Any],
+    treatment: dict[str, Any],
+    control_rate_per_day: float,
+    treatment_rate_per_day: float,
+) -> dict[str, Any]:
     control_users, control_conv = control["users"], control["conversions"]
     treatment_users, treatment_conv = treatment["users"], treatment["conversions"]
     warnings: list[str] = []
@@ -286,7 +291,7 @@ def _compare_to_control(
     return result
 
 
-def _summary(comparison: dict, control: dict, treatment: dict) -> str:
+def _summary(comparison: dict[str, Any], control: dict[str, Any], treatment: dict[str, Any]) -> str:
     """One plain-language sentence for an experiment owner who is not a
     statistician. Details and caveats stay in the structured fields."""
     c_name, t_name = control["name"], treatment["name"]

@@ -35,7 +35,7 @@ def create_app(db_path: str) -> FastAPI:
             raise HTTPException(status_code=400, detail="Sum of variant weights must equal 100")
         variants = [v.model_dump() for v in payload.variants]
         experiment = storage.create_experiment(app.state.db_path, payload.name, variants)
-        return experiment
+        return ExperimentOut.model_validate(experiment)
 
     @app.get("/experiments/{experiment_id}/variant", response_model=VariantOut)
     def get_variant(experiment_id: str, user_id: str) -> VariantOut:
@@ -79,7 +79,9 @@ def create_app(db_path: str) -> FastAPI:
                     f"chi-square test to be valid (fewer than {srm.MIN_USERS_FOR_VALID_SRM_TEST} users)."
                 )
 
-        return ResultsOut(variants=results, significance=sig, srm=srm_result, srm_warning=srm_warning)
+        return ResultsOut.model_validate(
+            {"variants": results, "significance": sig, "srm": srm_result, "srm_warning": srm_warning}
+        )
 
     return app
 
