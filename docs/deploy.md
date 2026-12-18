@@ -1,5 +1,7 @@
 # Деплой на Railway
 
+Адрес: https://ab-test-platform-production.up.railway.app
+
 Сервис собирается из `Dockerfile` в корне репозитория и обновляется после каждого слияния в `main`.
 
 **Почему Railway, а не Render** (оба названы в `spec.md` §2; условия на 2026-12-18): на бесплатном Render локальная база SQLite [стирается при каждом засыпании и перезапуске](https://render.com/docs/free), диск подключить нельзя. У Railway на бесплатном плане [есть постоянный диск 0,5 ГБ, карта не нужна](https://docs.railway.com/reference/pricing/plans).
@@ -25,8 +27,10 @@
 ## Проверка после деплоя
 
 ```bash
-curl https://АДРЕС/health          # {"status":"ok"}
-python3 -m demo.simulate --base-url https://АДРЕС --users 1000 --rates control=0.10,treatment=0.18
+curl https://ab-test-platform-production.up.railway.app/health   # {"status":"ok"}
+python3 -m demo.simulate --base-url https://ab-test-platform-production.up.railway.app --users 1000 --rates control=0.10,treatment=0.18
 ```
 
 Затем перезапустить сервис (Redeploy) и убедиться, что эксперимент остался в списке: значит, диск подключён правильно.
+
+**Результат 2026-12-18:** `/health` ответил `{"status":"ok"}`, имитатор провёл 1000 пользователей; после Redeploy, который сделал владелец, эксперимент `demo` (`exp_1`) и его данные на месте: control 505/42, treatment 495/83.
