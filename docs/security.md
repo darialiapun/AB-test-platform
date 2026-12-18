@@ -11,6 +11,7 @@
 | Зависимости | Известная уязвимость в библиотеке | Точные версии в `requirements.txt` и `requirements-dev.txt`; `pip-audit` в CI сверяет их с базой уязвимостей PyPI/OSV |
 | Код сервиса | SQL-инъекция, `shell=True`, `eval`, слабая криптография | Bandit в CI (`make security`); запросы к SQLite только с параметрами (`?`), без сборки SQL из строк |
 | Ветка `main` | Слить непроверенный код или переписать историю | Ruleset на GitHub: обязательная зелёная проверка CI `check` на свежей версии `main`, запрет force push и удаления ветки |
+| Контейнер | Процесс сервиса с правами root; секреты внутри образа | `Dockerfile`: пользователь `abtest` (uid 1000), писать может только в `/data`; `.dockerignore` не пускает в образ `.env`, `.git`, `.claude`; `make docker-smoke` проверяет, что процесс не root |
 | Права агентов | Агент-проверяющий меняет файлы, агент-исполнитель коммитит или ставит пакеты | `tools` в `.claude/agents/*.md` и PreToolUse-хуки (`scripts/agent_hooks/`, `docs/agent-roles.md`) |
 
 ## Подавленные находки Bandit

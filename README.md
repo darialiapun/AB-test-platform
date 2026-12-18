@@ -43,6 +43,13 @@ make run       # run locally (uvicorn, --reload)
 
 Swagger documentation is available at `/docs` after `make run`.
 
+Or in Docker (data is kept in the `ab-data` volume):
+
+```bash
+make docker-run    # docker build + docker run -p 8000:8000 -v ab-data:/data
+make docker-smoke  # build, start, walk the main scenario over HTTP, stop (runs in CI)
+```
+
 ## Demo
 
 `demo/simulate.py` plays the role of a product: it creates an experiment, asks the platform for a variant for each simulated user, sends conversion events with a given probability per variant, and prints `/results`. Without `--base-url` it runs on its own empty database, so each scenario always gives the same output (the same runs are checked by `tests/test_simulator.py`).
@@ -75,13 +82,13 @@ Deterministic checks on top of the tests:
 * Mutation testing (`python3 -m mutmut run`, about 15 minutes) over the statistics and bucketing code: of 705 mutants, 656 are killed by the suite, and 4 more by a test added after the last run; the remaining survivors are equivalent mutations (for example `>` → `>=` where equality cannot happen). Gaps it found are closed by `tests/test_mutation_findings.py`.
 * `make security` — Bandit (code), pip-audit (known vulnerabilities in the pinned dependencies) and a secret scan of every tracked file; the same scanner runs as a pre-commit hook. Threat model and known gaps: [docs/security.md](docs/security.md).
 
-CI (GitHub Actions) runs lint, typecheck, tests and `make security` on every push and pull request; `main` accepts only commits with a green CI.
+CI (GitHub Actions) runs lint, typecheck, tests, `make security` and the Docker smoke test on every push and pull request; `main` accepts only commits with a green CI.
 
 Every behaviour is formalised as an EARS requirement (REQ-1…18; Ubiquitous / Event-driven / Unwanted behaviour / Optional feature templates) with Gherkin acceptance criteria in [spec.md §3.2](spec.md), and decisions with a non-trivial rationale have separate ADRs in [docs/adr/](docs/adr/) (for example, why the confidence interval is always computed with the Wald method, even when Fisher's test is chosen for the p-value).
 
 ## Tech stack
 
-FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · ruff · mypy · mutmut · Bandit · pip-audit · GitHub Actions
+FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · ruff · mypy · mutmut · Bandit · pip-audit · GitHub Actions · Docker
 
 ## Documentation (in Russian)
 
@@ -95,7 +102,7 @@ FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · ruff · myp
 
 ## Status
 
-The backend works: experiment creation, bucketing, events, conversion, statistical significance (z-test/Fisher + Wald CI + BH correction), optional SRM check. No frontend yet (Swagger only) and no deployment — runs locally via `make run`.
+The backend works: experiment creation, bucketing, events, conversion, statistical significance (z-test/Fisher + Wald CI + BH correction), optional SRM check. No frontend yet (Swagger only) and no public deployment — runs locally via `make run` or as a Docker container (`make docker-run`).
 
 
 
@@ -143,6 +150,13 @@ make run       # запустить локально (uvicorn, --reload)
 
 Swagger-документация после `make run` — на `/docs`.
 
+Или в Docker (данные хранятся в томе `ab-data`):
+
+```bash
+make docker-run    # docker build + docker run -p 8000:8000 -v ab-data:/data
+make docker-smoke  # собрать, запустить, пройти основной сценарий по HTTP, остановить (идёт в CI)
+```
+
 ## Демо
 
 `demo/simulate.py` изображает продукт: создаёт эксперимент, запрашивает у платформы вариант для каждого виртуального пользователя, отправляет события конверсии с заданной вероятностью по вариантам и печатает `/results`. Без `--base-url` работает на собственной пустой базе, поэтому каждый сценарий всегда даёт один и тот же результат (те же прогоны проверяет `tests/test_simulator.py`).
@@ -175,13 +189,13 @@ python3 -m demo.simulate --scenario ab --base-url http://127.0.0.1:8000   # пр
 * Мутационное тестирование (`python3 -m mutmut run`, около 15 минут) кода статистики и бакетинга: из 705 мутантов набор убивает 656, ещё 4 — тестом, добавленным после последнего прогона; оставшиеся выжившие — эквивалентные мутации (например, `>` → `>=` там, где равенство невозможно). Найденные дыры закрыты тестами в `tests/test_mutation_findings.py`.
 * `make security` — Bandit (код), pip-audit (известные уязвимости в закреплённых зависимостях) и поиск секретов во всех файлах репозитория; тот же сканер работает как pre-commit хук. Модель угроз и известные пробелы — [docs/security.md](docs/security.md).
 
-CI (GitHub Actions) на каждый push и pull request запускает линтер, mypy, тесты и `make security`; в `main` попадают только коммиты с зелёным CI.
+CI (GitHub Actions) на каждый push и pull request запускает линтер, mypy, тесты, `make security` и smoke-тест Docker-образа; в `main` попадают только коммиты с зелёным CI.
 
 Каждое поведение формализовано как EARS-требование (REQ-1…18, шаблоны Ubiquitous / Event-driven / Unwanted behavior / Optional feature) с Гёркин-критериями приёмки в [spec.md §3.2](spec.md), и для решений с нетривиальным обоснованием — отдельные ADR в [docs/adr/](docs/adr/) (например, почему доверительный интервал всегда считается по Wald, даже когда для p-value выбран Фишер).
 
 ## Технологии
 
-FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · ruff · mypy · mutmut · Bandit · pip-audit · GitHub Actions
+FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · ruff · mypy · mutmut · Bandit · pip-audit · GitHub Actions · Docker
 
 ## Документация
 
@@ -195,4 +209,4 @@ FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · ruff · myp
 
 ## Статус
 
-Бэкенд рабочий: создание эксперимента, бакетинг, события, конверсия, статзначимость (z-test/Фишер + Wald CI + BH-поправка), опциональная SRM-проверка. Пока без фронтенда (только Swagger) и без деплоя — локальный запуск через `make run`.
+Бэкенд рабочий: создание эксперимента, бакетинг, события, конверсия, статзначимость (z-test/Фишер + Wald CI + BH-поправка), опциональная SRM-проверка. Пока без фронтенда (только Swagger) и без публичного деплоя — запуск локально через `make run` или в Docker-контейнере (`make docker-run`).

@@ -1,4 +1,4 @@
-.PHONY: install install-dev install-hooks security lint typecheck check test test-determinism test-perf run demo
+.PHONY: install install-dev install-hooks security docker-build docker-run docker-smoke lint typecheck check test test-determinism test-perf run demo
 
 install:
 	python3 -m pip install -r requirements.txt
@@ -45,3 +45,14 @@ SCENARIO ?= small-business
 
 demo:
 	python3 -m demo.simulate --scenario $(SCENARIO)
+
+# Container: the service with its SQLite file on the ab-data volume.
+docker-build:
+	docker build -t ab-test-platform .
+
+docker-run: docker-build
+	docker run --rm -p 8000:8000 -v ab-data:/data ab-test-platform
+
+# Build, start, walk the main scenario over HTTP, stop. Runs in CI.
+docker-smoke:
+	sh scripts/docker_smoke.sh

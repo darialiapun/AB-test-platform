@@ -24,10 +24,11 @@
 | Линтер и типы | `make lint`, `make typecheck` | Неиспользуемый код, необработанный `None`, несовпадение типов | `make check`, CI | ~10 с |
 | Порядок и повторяемость | `make test-determinism` | Тесты, зависящие от порядка или от случайности | После изменений в тестах или фикстурах | ~3 мин |
 | Безопасность | `make security` | Уязвимые зависимости, опасный код, секреты в репозитории | CI | ~30 с |
+| Контейнер | `make docker-smoke` (`scripts/docker_smoke.sh`) | Образ не собирается, сервис не стартует в контейнере, основной сценарий не проходит по HTTP, процесс работает от root | CI (отдельная задача `docker`) | ~2 мин |
 | Нагрузка | `make test-perf` (`tests/test_performance.py`) | `/results` медленнее 5 с на 50 000 событий (REQ-11) | Только если трогали `/results` или `app/storage.py` | ~1 мин |
 | Мутационное | `python3 -m mutmut run` | Слабые тесты: изменение кода, которое ни один тест не замечает | После новой логики в статистике или бакетинге | ~15 мин |
 
-CI (`.github/workflows/ci.yml`) запускает `lint`, `typecheck`, `test`, `security` на каждый push и pull request; в `main` попадает только код с зелёным CI.
+CI (`.github/workflows/ci.yml`) запускает `lint`, `typecheck`, `test`, `security` и `docker-smoke` на каждый push и pull request; в `main` попадает только код с зелёным CI.
 
 ## Требования → тесты
 

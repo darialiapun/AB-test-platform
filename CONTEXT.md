@@ -1,5 +1,13 @@
 # Контекст сессий
 
+## 2026-12-18: Docker-образ и smoke-тест в CI
+
+**Что сделано:** `Dockerfile` (python:3.12-slim, зависимости отдельным слоем, пользователь `abtest` uid 1000, база SQLite в томе `/data` через `AB_TEST_DB_PATH`, HEALTHCHECK на `/health`), `.dockerignore` (в образ попадают только `requirements.txt` и `app/`). `make docker-build`, `make docker-run`, `make docker-smoke`. `scripts/docker_smoke.sh` собирает образ, запускает контейнер и проходит основной сценарий по HTTP: health → создать эксперимент → вариант → событие → результаты; проверяет, что процесс не root. В CI — отдельная задача `docker`. Образ ~780 МБ (scipy, statsmodels).
+
+**Red → green:** с удалённой строкой `USER abtest` smoke-тест прошёл сценарий и упал на проверке пользователя (`+ '[' 0 '!=' 0 ']'`, контейнер работал от root); сообщение сделано явным («the service runs as root inside the container»). С настоящим Dockerfile: `Docker smoke test passed: ab-test-platform:smoke serves the main scenario on port 8765`.
+
+**Открытые вопросы:** задача `docker` в CI пока не обязательная в ruleset (обязательна только `check`); владелец может добавить её в Settings → Rules. Базовый образ закреплён тегом, а не digest.
+
 ## 2026-12-18: стратегия тестирования `docs/testing/` (занятие 11)
 
 **Что сделано:** `docs/testing/README.md` — главный риск (уверенно сказать неправду о значимости) и чем он закрыт, таблица слоёв проверок (что ловит, когда запускать, сколько идёт), карта «требование → тесты» для REQ-1…18 и §6.1, порядок добавления проверки, что сознательно не проверяем.
