@@ -11,3 +11,4 @@ venv/
 !.claude/skills/ears-tdd-requirement/
 !.claude/agents/
 .env
+.hypothesis/
