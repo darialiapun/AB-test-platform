@@ -65,7 +65,7 @@ In the small-business run the true uplift is +80%, the platform sees +102% — e
 
 ## How it is verified
 
-139 tests: 138 in `make test`, plus a separate load test (`make test-perf`), which is excluded from the regular run so as not to make it flaky. The statistical formulas are checked against reference libraries — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — to within 0.001.
+141 tests: 140 in `make test`, plus a separate load test (`make test-perf`), which is excluded from the regular run so as not to make it flaky. The statistical formulas are checked against reference libraries — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — to within 0.001.
 
 Deterministic checks on top of the tests:
 
@@ -88,6 +88,7 @@ FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · ruff · myp
 - Specification: [spec.md](spec.md) — API contract, data model, formal requirements, what the tests prove
 - Glossary: [GLOSSARY.md](GLOSSARY.md) — project terms (e.g. what exactly "control" means in this service)
 - ADRs: [docs/adr/](docs/adr/) — rationale for non-trivial statistical decisions
+- Testing strategy: [docs/testing/](docs/testing/README.md) — layers of checks, requirement → test map, what is deliberately not tested
 - Security: [docs/security.md](docs/security.md) — what is protected and what is deliberately not
 - Agent roles: [docs/agent-roles.md](docs/agent-roles.md)
 - Project card: [project-card.md](project-card.md)
@@ -164,7 +165,7 @@ python3 -m demo.simulate --scenario ab --base-url http://127.0.0.1:8000   # пр
 
 ## Как это проверяется
 
-139 тестов: 138 в `make test`, и отдельный нагрузочный тест (`make test-perf`, не входит в обычный прогон, чтобы не делать его нестабильным). Статистические формулы сверяются с эталонными библиотеками — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — с точностью до 0.001.
+141 тест: 140 в `make test`, и отдельный нагрузочный тест (`make test-perf`, не входит в обычный прогон, чтобы не делать его нестабильным). Статистические формулы сверяются с эталонными библиотеками — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — с точностью до 0.001.
 
 Детерминированные проверки поверх тестов:
 
@@ -187,6 +188,7 @@ FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · ruff · myp
 - Спецификация: [spec.md](spec.md) — контракт API, модель данных, формальные требования, что доказывается тестами
 - Глоссарий: [GLOSSARY.md](GLOSSARY.md) — термины проекта (например, что именно значит «контроль» в этом сервисе)
 - ADR: [docs/adr/](docs/adr/) — обоснование нетривиальных статистических решений
+- Стратегия тестирования: [docs/testing/](docs/testing/README.md) — слои проверок, карта «требование → тест», что сознательно не проверяем
 - Безопасность: [docs/security.md](docs/security.md) — что защищено и что сознательно нет
 - Роли агентов: [docs/agent-roles.md](docs/agent-roles.md)
 - Карточка проекта: [project-card.md](project-card.md)
