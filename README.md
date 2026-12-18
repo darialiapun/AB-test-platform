@@ -21,6 +21,7 @@ Built during the Agentic Engineering course (MIPT, Fall 2026) using spec-driven 
 
 | Method | Path | What it does |
 |---|---|---|
+| `GET` | `/health` | Liveness check: `{"status": "ok"}` |
 | `POST` | `/experiments` | Create an experiment (validation: weights sum to 100, at least 2 variants) |
 | `GET` | `/experiments/{id}/variant?user_id=` | Get the variant for a user (deterministic) |
 | `POST` | `/events` | Record an event (e.g. `conversion`) |
@@ -40,9 +41,9 @@ Swagger documentation is available at `/docs` after `make run`.
 
 ## How it is verified
 
-29 tests: 28 in `make test`, plus a separate load test (`make test-perf`), which is excluded from the regular run so as not to make it flaky. The statistical formulas are checked against reference libraries — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — to within 0.001.
+30 tests: 29 in `make test`, plus a separate load test (`make test-perf`), which is excluded from the regular run so as not to make it flaky. The statistical formulas are checked against reference libraries — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — to within 0.001.
 
-Every behaviour is formalised as an EARS requirement (REQ-1…14; Ubiquitous / Event-driven / Unwanted behaviour / Optional feature templates) with Gherkin acceptance criteria in [spec.md §3.2](spec.md), and decisions with a non-trivial rationale have separate ADRs in [docs/adr/](docs/adr/) (for example, why the confidence interval is always computed with the Wald method, even when Fisher's test is chosen for the p-value).
+Every behaviour is formalised as an EARS requirement (REQ-1…15; Ubiquitous / Event-driven / Unwanted behaviour / Optional feature templates) with Gherkin acceptance criteria in [spec.md §3.2](spec.md), and decisions with a non-trivial rationale have separate ADRs in [docs/adr/](docs/adr/) (for example, why the confidence interval is always computed with the Wald method, even when Fisher's test is chosen for the p-value).
 
 ## Tech stack
 
@@ -83,6 +84,7 @@ The backend works: experiment creation, bucketing, events, conversion, statistic
 
 | Метод | Путь | Что делает |
 |---|---|---|
+| `GET` | `/health` | Проверка, что сервис жив: `{"status": "ok"}` |
 | `POST` | `/experiments` | Создать эксперимент (валидация: сумма весов = 100, минимум 2 варианта) |
 | `GET` | `/experiments/{id}/variant?user_id=` | Получить вариант для пользователя (детерминированно) |
 | `POST` | `/events` | Записать событие (например, `conversion`) |
@@ -102,9 +104,9 @@ Swagger-документация после `make run` — на `/docs`.
 
 ## Как это проверяется
 
-29 тестов: 28 в `make test`, и отдельный нагрузочный тест (`make test-perf`, не входит в обычный прогон, чтобы не делать его нестабильным. Статистические формулы сверяются с эталонными библиотеками — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — с точностью до 0.001.
+30 тестов: 29 в `make test`, и отдельный нагрузочный тест (`make test-perf`, не входит в обычный прогон, чтобы не делать его нестабильным. Статистические формулы сверяются с эталонными библиотеками — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — с точностью до 0.001.
 
-Каждое поведение формализовано как EARS-требование (REQ-1…14, шаблоны Ubiquitous / Event-driven / Unwanted behavior / Optional feature) с Гёркин-критериями приёмки в [spec.md §3.2](spec.md), и для решений с нетривиальным обоснованием — отдельные ADR в [docs/adr/](docs/adr/) (например, почему доверительный интервал всегда считается по Wald, даже когда для p-value выбран Фишер).
+Каждое поведение формализовано как EARS-требование (REQ-1…15, шаблоны Ubiquitous / Event-driven / Unwanted behavior / Optional feature) с Гёркин-критериями приёмки в [spec.md §3.2](spec.md), и для решений с нетривиальным обоснованием — отдельные ADR в [docs/adr/](docs/adr/) (например, почему доверительный интервал всегда считается по Wald, даже когда для p-value выбран Фишер).
 
 ## Технологии
 
