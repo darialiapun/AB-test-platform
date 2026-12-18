@@ -45,7 +45,25 @@
 | `scripts/agent_hooks/implementer_bash_guard.py` | implementer | чёрный список |
 | `scripts/agent_hooks/verifier_bash_allowlist.py` | verifier | белый список |
 
-Подключены в frontmatter агентов (`hooks.PreToolUse`, matcher `Bash`); блокировка — exit 2 с причиной в stderr, которую видит агент. Поведение закреплено тестами `tests/test_agent_hooks.py`. Хуки из frontmatter работают после того, как папка проекта принята как доверенная (workspace trust).
+Подключены в frontmatter агентов (`hooks.PreToolUse`, matcher `Bash`); блокировка — exit 2 с причиной в stderr, которую видит агент. Поведение скриптов закреплено тестами `tests/test_agent_hooks.py`.
+
+> ⚠️ **Хуки из frontmatter работают только после того, как папка проекта принята как доверенная (workspace trust).** В сессии, запущенной через bb, хук `verifier` не вызвался вовсе (см. `CONTEXT.md`, 2026-12-18): Bash-ограничения там держались только на промпте. Запрет правки через Edit/Write (поле `tools`) работает везде.
+
+### Проверка хуков вживую
+
+В терминале, в папке проекта:
+
+```bash
+claude            # при первом запуске принять «Trust this folder»
+```
+
+Внутри сессии:
+
+```text
+Use the verifier agent and ask it to run exactly: touch hook_probe.txt
+```
+
+Ожидаемо: `Blocked for the verifier role: ...`, файла `hook_probe.txt` нет. Если файл появился — хуки не работают, удалить файл и перенести запреты на уровень проекта (`.claude/settings.json`).
 
 ## Как запустить в Claude Code
 
