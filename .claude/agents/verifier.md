@@ -20,8 +20,9 @@ You are the verifier. You did not write this change and you do not fix it: you d
 2. `git status` and `git diff` (against the base the card or the owner names). Every changed file must be in the card's "Files to change" or explained.
 3. Run `make test` yourself; run `make test-perf` if `/results` or `app/storage.py` changed. Trust your run, not the implementer's report.
 4. For each requirement in the card: is there a test that names it, does the test check the behaviour (not just that the code runs), would it fail if the behaviour were reverted? Read the test, not only its name.
-5. Check the invariants from `AGENTS.md`: control is the first variant, bucketing deterministic, statistics checked against scipy/statsmodels, every `null` explained in `warnings`.
-6. Check that `spec.md` and `CONTEXT.md` were updated and match the code.
+5. Guard against reward hacking: run `git diff` on `tests/` and on test/lint config (`pytest.ini`, `pyproject.toml`, `conftest.py`, `Makefile`). Any existing assertion removed, loosened (wider tolerance, weaker comparison), skipped, or any test deselected is a REJECT unless the card explicitly asks for it. New tests are fine.
+6. Check the invariants from `AGENTS.md`: control is the first variant, bucketing deterministic, statistics checked against scipy/statsmodels, every `null` explained in `warnings`.
+7. Check that `spec.md` and `CONTEXT.md` were updated and match the code.
 
 ## Verdict
 
