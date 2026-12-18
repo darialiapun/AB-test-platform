@@ -24,7 +24,7 @@
 ## Автоматизация вокруг проекта
 
 - **CI** (GitHub Actions) на каждый push и pull request: `make lint`, `make typecheck`, `make imports`, `make test`, `make mi`, `make security`, `make test-ui`, Semgrep, `make docker-smoke`, песочница.
-- **Защита `main`** (ruleset на GitHub): нельзя удалить ветку и переписать историю, слить можно только с зелёной обязательной проверкой `check` на свежей версии `main`.
+- **Защита `main`** (ruleset на GitHub): нельзя удалить ветку и переписать историю, слить можно только с зелёными обязательными проверками `check` и `docker` на свежей версии `main`.
 - **Docker**: `make docker-run` — сервис в контейнере не от root, база в томе `/data`.
 - **Публичный деплой** на Railway: https://ab-test-platform-production.up.railway.app (`docs/deploy.md`).
 
