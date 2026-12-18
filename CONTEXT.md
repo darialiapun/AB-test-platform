@@ -1,5 +1,13 @@
 # Контекст сессий
 
+## 2026-12-18: проверка зависимостей на typosquatting (занятия 9–10, агент в worktree B)
+
+**Что сделано:** `scripts/check_dependencies.py` разбирает `requirements.txt` и `requirements-dev.txt` (комментарии, пустые строки и `-r` пропускает; extras вроде `uvicorn[standard]` и версии отрезает; имена нормализует по PEP 503) и требует: каждая зависимость закреплена через `==` и есть в явном списке `APPROVED`. Имя не из списка, но на расстоянии Дамерау–Левенштейна ≤ 2 от одобренного или очень популярного пакета (requests, numpy, pandas, django, flask, urllib3, setuptools, pydantic), помечается «looks like '<name>' — possible typosquatting». Расстояние реализовано вручную, без новых зависимостей. Запускается первой строкой `make security`; `radon` внесён в `APPROVED` заранее под параллельную ветку. Тесты — `tests/test_check_dependencies.py` (11). Строка в `docs/security.md` и в таблице слоёв `docs/testing/README.md`.
+
+**Red → green:** тесты написаны против заглушки, которая не находит проблем: 7 failed, 4 passed (чистый файл, extras/комментарии, нормализация `pip_audit`, файлы репозитория проходят и на заглушке). Дословно: `assert 0 == 1` / `+  where 0 = len([])` для `reqeusts==2.0`, `fastapi-utils==1.0`, `scipy>=1.0`; `IndexError: list index out of range` для номера строки; `AssertionError: assert 0 == 1` (код возврата CLI 0 вместо 1). С реализацией: `11 passed`.
+
+**Открытые вопросы:** транзитивные зависимости список не проверяет — только прямые.
+
 ## 2026-12-18: Docker-образ и smoke-тест в CI
 
 **Что сделано:** `Dockerfile` (python:3.12-slim, зависимости отдельным слоем, пользователь `abtest` uid 1000, база SQLite в томе `/data` через `AB_TEST_DB_PATH`, HEALTHCHECK на `/health`), `.dockerignore` (в образ попадают только `requirements.txt` и `app/`). `make docker-build`, `make docker-run`, `make docker-smoke`. `scripts/docker_smoke.sh` собирает образ, запускает контейнер и проходит основной сценарий по HTTP: health → создать эксперимент → вариант → событие → результаты; проверяет, что процесс не root. В CI — отдельная задача `docker`. Образ ~780 МБ (scipy, statsmodels).
