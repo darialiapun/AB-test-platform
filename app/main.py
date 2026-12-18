@@ -19,6 +19,10 @@ def create_app(db_path: str) -> FastAPI:
     app.state.db_path = db_path
     storage.init_db(db_path)
 
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
     @app.post("/experiments", response_model=ExperimentOut, status_code=201)
     def create_experiment(payload: ExperimentCreate) -> ExperimentOut:
         if len(payload.variants) < 2:

@@ -10,4 +10,4 @@ test-perf:
 	python3 -m pytest -m perf -v
 
 run:
-	python3 -m uvicorn app.main:app --reload
+	python3 -m uvicorn app.main:app --reload $(if $(wildcard .env),--env-file .env,)

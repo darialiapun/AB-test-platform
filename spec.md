@@ -45,6 +45,13 @@
 Правило: сумма `weight` по вариантам должна быть равна 100, иначе 400.
 Правило: передано должно быть не менее двух вариантов, иначе 400.
 
+### `GET /health`
+Проверка, что сервис поднят.
+```json
+// ответ 200
+{"status": "ok"}
+```
+
 ### `GET /experiments/{id}/variant?user_id={user_id}`
 Получить вариант для пользователя.
 ```json
@@ -140,6 +147,13 @@
 - Когда: выполнен `GET /experiments/{id}/results`.
 - Тогда: время ответа меньше 5 секунд.
 - Проверяется: `tests/test_performance.py::test_results_endpoint_under_budget_for_50k_events` (запускается отдельно через `make test-perf`, не входит в `make test`).
+
+**REQ-15.** WHEN вызван `GET /health`, сервис SHALL вернуть 200 с телом `{"status": "ok"}`.
+- Дано: сервис запущен (`make run`).
+- Когда: выполнен `GET /health`.
+- Тогда: ответ 200, тело `{"status": "ok"}`.
+- Проверяется: `test_health_endpoint_returns_ok` (`tests/test_experiments.py`).
+- Примечание: это проверка «процесс жив и отвечает» (liveness), без обращения к SQLite. Проверка готовности хранилища (readiness) сознательно не делается сейчас — понадобится при деплое, если платформа будет её требовать.
 
 #### Optional feature
 
