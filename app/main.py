@@ -1,6 +1,9 @@
 import os
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app import significance, srm, storage
 from app.bucketing import assign_variant
@@ -8,9 +11,18 @@ from app.schemas import (
     EventIn,
     EventOut,
     ExperimentCreate,
+    ExperimentListItem,
     ExperimentOut,
     ResultsOut,
     VariantOut,
+)
+
+STATIC_DIR = Path(__file__).parent / "static"
+
+# The dashboard shows names typed by users: only our own files may run or load (REQ-20).
+DASHBOARD_CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; "
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
 
@@ -18,6 +30,12 @@ def create_app(db_path: str) -> FastAPI:
     app = FastAPI(title="A/B Test Platform")
     app.state.db_path = db_path
     storage.init_db(db_path)
+
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+    @app.get("/", include_in_schema=False)
+    def dashboard() -> FileResponse:
+        return FileResponse(STATIC_DIR / "index.html", headers={"Content-Security-Policy": DASHBOARD_CSP})
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -36,6 +54,11 @@ def create_app(db_path: str) -> FastAPI:
         variants = [v.model_dump() for v in payload.variants]
         experiment = storage.create_experiment(app.state.db_path, payload.name, variants)
         return ExperimentOut.model_validate(experiment)
+
+    @app.get("/experiments", response_model=list[ExperimentListItem])
+    def list_experiments() -> list[ExperimentListItem]:
+        experiments = storage.list_experiments(app.state.db_path)
+        return [ExperimentListItem.model_validate(experiment) for experiment in experiments]
 
     @app.get("/experiments/{experiment_id}/variant", response_model=VariantOut)
     def get_variant(experiment_id: str, user_id: str) -> VariantOut:

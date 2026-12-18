@@ -18,6 +18,11 @@ class ExperimentOut(BaseModel):
     status: str
 
 
+class ExperimentListItem(ExperimentOut):
+    created_at: str
+    users: int
+
+
 class VariantOut(BaseModel):
     experiment_id: str
     user_id: str

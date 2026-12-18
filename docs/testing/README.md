@@ -14,7 +14,7 @@
 
 | Слой | Где | Что ловит | Когда запускать | Время |
 |---|---|---|---|---|
-| Примеры (unit + API) | `tests/test_significance.py`, `test_srm.py`, `test_bucketing.py`, `test_experiments.py` | Конкретные случаи из требований REQ-1…18 и граничные случаи (0 пользователей, 0% и 100% конверсии, один вариант) | Всегда: `make test` | ~1 мин вместе со всем ниже |
+| Примеры (unit + API) | `tests/test_significance.py`, `test_srm.py`, `test_bucketing.py`, `test_experiments.py`, `test_dashboard.py` | Конкретные случаи из требований REQ-1…20 и граничные случаи (0 пользователей, 0% и 100% конверсии, один вариант) | Всегда: `make test` | ~1 мин вместе со всем ниже |
 | Сверка с эталоном | там же, функции `*_matches_*_reference` | Ошибку в формуле z-test, Фишера, BH, Wald CI, хи-квадрат | `make test` | — |
 | Сквозной сценарий | `tests/test_simulator.py` | Что вся цепочка (создать → вариант → событие → результат) даёт верный вывод на 10 000 пользователей | `make test` | ~30 с |
 | Свойства (Hypothesis) | `tests/test_properties.py` | Ошибки на входах, которые мы не придумали: бакет вне 0–99, p-value вне [0, 1], BH уменьшает p-value, необъяснённый `null` | `make test` | — |
@@ -54,6 +54,8 @@ CI (`.github/workflows/ci.yml`) запускает `lint`, `typecheck`, `test`, 
 | REQ-16 — `underpowered` | `test_underpowered_comparison_still_reports_p_value_and_required_size`, `test_underpowered_significant_result_warns_effect_may_be_overestimated`, `test_not_significant_underpowered_result_has_no_overestimation_warning` |
 | REQ-17 — `min_detectable_effect` | `test_min_detectable_effect_*`, `test_min_detectable_effect_is_the_inverse_of_required_sample_size` (свойство) |
 | REQ-18 — `summary` | `test_summary_*`, `test_summary_sentences_are_exact` |
+| REQ-19 — список экспериментов | `test_list_experiments_is_empty_at_first`, `test_list_experiments_returns_newest_first_with_user_counts` |
+| REQ-20 — дашборд | `test_dashboard_page_and_its_files_are_served`, `test_dashboard_forbids_inline_and_foreign_scripts`, `test_dashboard_script_never_builds_html_from_strings`; поведение в браузере — вручную |
 | `spec.md` §6.1 — бакетинг стабилен и соответствует весам | `test_same_user_gets_same_variant_on_repeated_requests`, `test_split_of_10000_users_matches_configured_weights`, `test_bucket_is_in_range_and_deterministic` (свойство) |
 
 ## Как добавить проверку
@@ -67,6 +69,7 @@ CI (`.github/workflows/ci.yml`) запускает `lint`, `typecheck`, `test`, 
 
 ## Чего сознательно не проверяем
 
+- **Логику дашборда в браузере.** Автотесты проверяют, что страница отдаётся, не допускает чужих скриптов и не собирает HTML из строк. Тексты выводов и форму проверяли вручную в Chrome; автотест потребовал бы Playwright и браузер в CI. Риск ограничен тем, что страница статистику не считает.
 - **Параллельные запросы.** SQLite и один владелец; гонки при одновременной записи событий не тестируются.
 - **Реальную скорость на чужом железе.** Порог perf-теста (5 с) взят с запасом над целью 2–3 с, чтобы тест не падал на медленной машине; он не входит в `make test`.
 - **Хуки ролей в живой сессии.** Тесты проверяют сами скрипты; срабатывают ли хуки, зависит от Claude Code (в терминале — да, в сессии через bb — нет, см. `docs/agent-roles.md`).

@@ -10,6 +10,7 @@ Built during the Agentic Engineering course (MIPT, Fall 2026) using spec-driven 
 
 ## Features
 
+* **Dashboard:** `/` — the list of experiments, results with a plain-language conclusion (in Russian), and a creation form. No statistics are computed in the browser.
 * **Deterministic bucketing:** a user's variant is computed by hashing (`sha256` of `user_id + experiment_id`), with no stored state — the same user always lands in the same variant.
 * **Automatic choice of statistical test:** z-test or Fisher's exact test, depending on the amount of data in the group (threshold: `np < 5` or `n(1-p) < 5` → Fisher), so the normal approximation is not trusted on small samples.
 * **Honest null:** when there is not enough data for a conclusion (zero conversion in control, an experiment that is too young, a skewed sample ratio), the service returns `status = "insufficient_data"` or `srm = null` together with the reason.
@@ -22,6 +23,8 @@ Built during the Agentic Engineering course (MIPT, Fall 2026) using spec-driven 
 
 | Method | Path | What it does |
 |---|---|---|
+| `GET` | `/` | Dashboard (HTML) |
+| `GET` | `/experiments` | All experiments, newest first, with user counts |
 | `GET` | `/health` | Liveness check: `{"status": "ok"}` |
 | `POST` | `/experiments` | Create an experiment (validation: weights sum to 100, at least 2 variants) |
 | `GET` | `/experiments/{id}/variant?user_id=` | Get the variant for a user (deterministic) |
@@ -41,7 +44,7 @@ make install-hooks  # pre-commit hook that blocks committing tokens and .env
 make run       # run locally (uvicorn, --reload)
 ```
 
-Swagger documentation is available at `/docs` after `make run`.
+After `make run` the dashboard is at http://127.0.0.1:8000/ and the Swagger documentation at `/docs`.
 
 Or in Docker (data is kept in the `ab-data` volume):
 
@@ -72,7 +75,7 @@ In the small-business run the true uplift is +80%, the platform sees +102% — e
 
 ## How it is verified
 
-159 tests: 158 in `make test`, plus a separate load test (`make test-perf`), which is excluded from the regular run so as not to make it flaky. The statistical formulas are checked against reference libraries — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — to within 0.001.
+164 tests: 163 in `make test`, plus a separate load test (`make test-perf`), which is excluded from the regular run so as not to make it flaky. The statistical formulas are checked against reference libraries — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — to within 0.001.
 
 Deterministic checks on top of the tests:
 
@@ -84,7 +87,7 @@ Deterministic checks on top of the tests:
 
 CI (GitHub Actions) runs lint, typecheck, tests, the maintainability index, `make security` and the Docker smoke test on every push and pull request; `main` accepts only commits whose required CI checks are green.
 
-Every behaviour is formalised as an EARS requirement (REQ-1…18; Ubiquitous / Event-driven / Unwanted behaviour / Optional feature templates) with Gherkin acceptance criteria in [spec.md §3.2](spec.md), and decisions with a non-trivial rationale have separate ADRs in [docs/adr/](docs/adr/) (for example, why the confidence interval is always computed with the Wald method, even when Fisher's test is chosen for the p-value).
+Every behaviour is formalised as an EARS requirement (REQ-1…20; Ubiquitous / Event-driven / Unwanted behaviour / Optional feature templates) with Gherkin acceptance criteria in [spec.md §3.2](spec.md), and decisions with a non-trivial rationale have separate ADRs in [docs/adr/](docs/adr/) (for example, why the confidence interval is always computed with the Wald method, even when Fisher's test is chosen for the p-value).
 
 ## Tech stack
 
@@ -103,7 +106,7 @@ FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · ruff · myp
 
 ## Status
 
-The backend works: experiment creation, bucketing, events, conversion, statistical significance (z-test/Fisher + Wald CI + BH correction), optional SRM check. No frontend yet (Swagger only) and no public deployment — runs locally via `make run` or as a Docker container (`make docker-run`).
+The backend works: experiment creation, bucketing, events, conversion, statistical significance (z-test/Fisher + Wald CI + BH correction), optional SRM check, and a dashboard. No public deployment yet — runs locally via `make run` or as a Docker container (`make docker-run`).
 
 
 
@@ -118,6 +121,7 @@ The backend works: experiment creation, bucketing, events, conversion, statistic
 
 ## Особенности
 
+* **Дашборд:** `/` — список экспериментов, результаты с выводом простыми словами и форма создания. Статистику страница сама не считает.
 * **Детерминированный бакетинг:** вариант для пользователя вычисляется хэшем (`sha256` от `user_id + experiment_id`), без хранения состояния — один и тот же пользователь всегда попадает в один и тот же вариант.
 * **Автоматический выбор статтеста:** z-test или точный тест Фишера — в зависимости от объёма данных в группе (порог: `np < 5` или `n(1-p) < 5` → Фишер), чтобы не доверять нормальному приближению на малых выборках.
 * **Honest null:** если данных недостаточно для вывода (нулевая конверсия контроля, слишком юный эксперимент, скошенный sample ratio) — сервис возвращает `status = "insufficient_data"` или `srm = null` с объяснением причины.
@@ -130,6 +134,8 @@ The backend works: experiment creation, bucketing, events, conversion, statistic
 
 | Метод | Путь | Что делает |
 |---|---|---|
+| `GET` | `/` | Дашборд (HTML) |
+| `GET` | `/experiments` | Все эксперименты, новые первыми, с числом пользователей |
 | `GET` | `/health` | Проверка, что сервис жив: `{"status": "ok"}` |
 | `POST` | `/experiments` | Создать эксперимент (валидация: сумма весов = 100, минимум 2 варианта) |
 | `GET` | `/experiments/{id}/variant?user_id=` | Получить вариант для пользователя (детерминированно) |
@@ -149,7 +155,7 @@ make install-hooks  # pre-commit хук: не даёт закоммитить т
 make run       # запустить локально (uvicorn, --reload)
 ```
 
-Swagger-документация после `make run` — на `/docs`.
+После `make run` дашборд открывается на http://127.0.0.1:8000/, Swagger-документация — на `/docs`.
 
 Или в Docker (данные хранятся в томе `ab-data`):
 
@@ -180,7 +186,7 @@ python3 -m demo.simulate --scenario ab --base-url http://127.0.0.1:8000   # пр
 
 ## Как это проверяется
 
-159 тестов: 158 в `make test`, и отдельный нагрузочный тест (`make test-perf`, не входит в обычный прогон, чтобы не делать его нестабильным). Статистические формулы сверяются с эталонными библиотеками — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — с точностью до 0.001.
+164 теста: 163 в `make test`, и отдельный нагрузочный тест (`make test-perf`, не входит в обычный прогон, чтобы не делать его нестабильным). Статистические формулы сверяются с эталонными библиотеками — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — с точностью до 0.001.
 
 Детерминированные проверки поверх тестов:
 
@@ -192,7 +198,7 @@ python3 -m demo.simulate --scenario ab --base-url http://127.0.0.1:8000   # пр
 
 CI (GitHub Actions) на каждый push и pull request запускает линтер, mypy, тесты, индекс поддерживаемости, `make security` и smoke-тест Docker-образа; в `main` попадают только коммиты с зелёными обязательными проверками CI.
 
-Каждое поведение формализовано как EARS-требование (REQ-1…18, шаблоны Ubiquitous / Event-driven / Unwanted behavior / Optional feature) с Гёркин-критериями приёмки в [spec.md §3.2](spec.md), и для решений с нетривиальным обоснованием — отдельные ADR в [docs/adr/](docs/adr/) (например, почему доверительный интервал всегда считается по Wald, даже когда для p-value выбран Фишер).
+Каждое поведение формализовано как EARS-требование (REQ-1…20, шаблоны Ubiquitous / Event-driven / Unwanted behavior / Optional feature) с Гёркин-критериями приёмки в [spec.md §3.2](spec.md), и для решений с нетривиальным обоснованием — отдельные ADR в [docs/adr/](docs/adr/) (например, почему доверительный интервал всегда считается по Wald, даже когда для p-value выбран Фишер).
 
 ## Технологии
 
@@ -211,4 +217,4 @@ FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · ruff · myp
 
 ## Статус
 
-Бэкенд рабочий: создание эксперимента, бакетинг, события, конверсия, статзначимость (z-test/Фишер + Wald CI + BH-поправка), опциональная SRM-проверка. Пока без фронтенда (только Swagger) и без публичного деплоя — запуск локально через `make run` или в Docker-контейнере (`make docker-run`).
+Бэкенд рабочий: создание эксперимента, бакетинг, события, конверсия, статзначимость (z-test/Фишер + Wald CI + BH-поправка), опциональная SRM-проверка. Есть дашборд. Публичного деплоя пока нет — запуск локально через `make run` или в Docker-контейнере (`make docker-run`).
