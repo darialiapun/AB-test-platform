@@ -40,9 +40,29 @@ make run       # run locally (uvicorn, --reload)
 
 Swagger documentation is available at `/docs` after `make run`.
 
+## Demo
+
+`demo/simulate.py` plays the role of a product: it creates an experiment, asks the platform for a variant for each simulated user, sends conversion events with a given probability per variant, and prints `/results`. Without `--base-url` it runs on its own empty database, so each scenario always gives the same output (the same runs are checked by `tests/test_simulator.py`).
+
+```bash
+make demo                      # small-business scenario
+make demo SCENARIO=ab          # enough users, real effect
+make demo SCENARIO=aa          # A/A test, no effect
+python3 -m demo.simulate --users 2000 --rates control=0.10,treatment=0.12
+python3 -m demo.simulate --scenario ab --base-url http://127.0.0.1:8000   # against `make run`
+```
+
+| Scenario | Users | Conversion set in the simulator | `status` | `summary` |
+|---|---|---|---|---|
+| `small-business` | 1 000 | 10% → 18% | `underpowered` | 'treatment' converts better than 'control' (+102%), and the difference is statistically significant. The sample is still small, so the real effect is probably smaller than observed. |
+| `ab` | 10 000 | 10% → 13% | `ok` | 'treatment' converts better than 'control' (+27%), and the difference is statistically significant. |
+| `aa` | 10 000 | 10% → 10% | `ok` | No statistically significant difference between 'treatment' and 'control' yet. With the current data only an uplift of +17% or more would be noticed. |
+
+In the small-business run the true uplift is +80%, the platform sees +102% — exactly the overestimation the warning is about.
+
 ## How it is verified
 
-39 tests: 38 in `make test`, plus a separate load test (`make test-perf`), which is excluded from the regular run so as not to make it flaky. The statistical formulas are checked against reference libraries — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — to within 0.001.
+48 tests: 47 in `make test`, plus a separate load test (`make test-perf`), which is excluded from the regular run so as not to make it flaky. The statistical formulas are checked against reference libraries — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — to within 0.001.
 
 Every behaviour is formalised as an EARS requirement (REQ-1…18; Ubiquitous / Event-driven / Unwanted behaviour / Optional feature templates) with Gherkin acceptance criteria in [spec.md §3.2](spec.md), and decisions with a non-trivial rationale have separate ADRs in [docs/adr/](docs/adr/) (for example, why the confidence interval is always computed with the Wald method, even when Fisher's test is chosen for the p-value).
 
@@ -104,9 +124,29 @@ make run       # запустить локально (uvicorn, --reload)
 
 Swagger-документация после `make run` — на `/docs`.
 
+## Демо
+
+`demo/simulate.py` изображает продукт: создаёт эксперимент, запрашивает у платформы вариант для каждого виртуального пользователя, отправляет события конверсии с заданной вероятностью по вариантам и печатает `/results`. Без `--base-url` работает на собственной пустой базе, поэтому каждый сценарий всегда даёт один и тот же результат (те же прогоны проверяет `tests/test_simulator.py`).
+
+```bash
+make demo                      # сценарий «малый бизнес»
+make demo SCENARIO=ab          # данных достаточно, эффект есть
+make demo SCENARIO=aa          # A/A-тест, эффекта нет
+python3 -m demo.simulate --users 2000 --rates control=0.10,treatment=0.12
+python3 -m demo.simulate --scenario ab --base-url http://127.0.0.1:8000   # против `make run`
+```
+
+| Сценарий | Пользователей | Конверсия в имитаторе | `status` | Вывод платформы |
+|---|---|---|---|---|
+| `small-business` | 1 000 | 10% → 18% | `underpowered` | значимо, +102%, «реальный эффект, вероятно, меньше» |
+| `ab` | 10 000 | 10% → 13% | `ok` | значимо, +27% |
+| `aa` | 10 000 | 10% → 10% | `ok` | разницы нет; на этих данных заметен прирост от +17% |
+
+В сценарии малого бизнеса заложено +80%, а платформа видит +102% — именно то завышение, о котором предупреждает.
+
 ## Как это проверяется
 
-39 тестов: 38 в `make test`, и отдельный нагрузочный тест (`make test-perf`, не входит в обычный прогон, чтобы не делать его нестабильным. Статистические формулы сверяются с эталонными библиотеками — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — с точностью до 0.001.
+48 тестов: 47 в `make test`, и отдельный нагрузочный тест (`make test-perf`, не входит в обычный прогон, чтобы не делать его нестабильным. Статистические формулы сверяются с эталонными библиотеками — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — с точностью до 0.001.
 
 Каждое поведение формализовано как EARS-требование (REQ-1…18, шаблоны Ubiquitous / Event-driven / Unwanted behavior / Optional feature) с Гёркин-критериями приёмки в [spec.md §3.2](spec.md), и для решений с нетривиальным обоснованием — отдельные ADR в [docs/adr/](docs/adr/) (например, почему доверительный интервал всегда считается по Wald, даже когда для p-value выбран Фишер).
 

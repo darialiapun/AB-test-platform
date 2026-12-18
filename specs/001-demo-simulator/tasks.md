@@ -13,7 +13,7 @@
 
 ## T2. CLI
 
-- **Вход:** аргументы `--base-url` (по умолчанию `http://127.0.0.1:8000`), `--users`, `--rates control=0.30,treatment=0.33`, `--seed`, `--experiment-id` (необязательный).
+- **Вход:** аргументы `--base-url` (необязательный; без него — своя временная база), `--users`, `--rates control=0.30,treatment=0.33`, `--seed`, `--experiment-id` (необязательный).
 - **Выход:** `python3 -m demo.simulate ...` создаёт эксперимент (если нет `--experiment-id`, равные веса по `--rates`), прогоняет `simulate`, печатает id эксперимента и JSON ответа `/results`.
 - **Проверка:** `test_cli_parses_rates` — `"control=0.3,treatment=0.33"` → `{"control": 0.3, "treatment": 0.33}`; некорректная строка (`"control=abc"`, ставка вне [0, 1]) → понятная ошибка `argparse`, не traceback.
 - **Граница:** только `demo/simulate.py` и `tests/test_simulator.py`.
@@ -28,10 +28,14 @@
 ## T4. Демо для человека
 
 - **Вход:** T1–T3 зелёные.
-- **Выход:** цель `make demo` (запускает CLI против `make run`), раздел «Демо» в `README.md` с командой и примером ответа, запись в `CONTEXT.md`.
-- **Проверка:** вручную: `make run` в одном терминале, `make demo` в другом → в выводе есть `comparisons` со `status` и `p_value`.
+- **Выход:** цель `make demo SCENARIO=...` (без сервера, на чистой временной базе; против `make run` — через `--base-url`), раздел «Демо» в `README.md` с командой и примером ответа, запись в `CONTEXT.md`.
+- **Проверка:** `test_cli_without_base_url_uses_fresh_db_so_output_is_reproducible`; вручную — `make demo` для трёх сценариев и прогон против живого сервера через `--base-url`.
 - **Граница:** `Makefile`, `README.md`, `CONTEXT.md`.
 
 ## Порядок и параллельность
 
 T1 → (T2 и T3 можно параллельно: оба трогают `tests/test_simulator.py`, но разные функции; при работе двумя агентами — разные worktree и слияние по очереди) → T4.
+
+## Статус
+
+T1–T4 сделаны 2026-12-18, см. `CONTEXT.md`.
