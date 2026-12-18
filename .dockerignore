@@ -1,4 +1,4 @@
-# Only requirements.txt and app/ go into the image; keep the build context small and secret-free.
+# Only requirements.txt, docker-entrypoint.sh and app/ go into the image; keep the build context small and secret-free.
 .git
 .github
 .claude

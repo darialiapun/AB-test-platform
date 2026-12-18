@@ -34,4 +34,21 @@ if [ "$(docker exec "$NAME" sh -c 'stat -c %u /proc/1')" = "0" ]; then
     fail "the service runs as root inside the container"
 fi
 
+# Again the way Railway starts it: the host picks PORT, the container starts as root
+# and /data is a disk owned by root. The service must still write its database, not as root.
+docker rm -f "$NAME" >/dev/null
+docker run -d --name "$NAME" --user 0 -e PORT=9000 --tmpfs /data:mode=755 \
+    -p "127.0.0.1:$PORT:9000" "$IMAGE" >/dev/null
+for _ in $(seq 1 30); do
+    curl -fsS "$BASE/health" >/dev/null 2>&1 && break
+    sleep 1
+done
+curl -fsS "$BASE/health" | grep -q '"ok"' || fail "hosting mode: no answer on the port from PORT"
+curl -fsS -X POST "$BASE/experiments" -H 'Content-Type: application/json' \
+    -d '{"name":"smoke","variants":[{"name":"control","weight":50},{"name":"treatment","weight":50}]}' \
+    >/dev/null || fail "hosting mode: cannot write to a disk owned by root"
+if [ "$(docker exec "$NAME" sh -c 'stat -c %u /proc/1')" = "0" ]; then
+    fail "hosting mode: the service runs as root"
+fi
+
 echo "Docker smoke test passed: $IMAGE serves the main scenario on port $PORT"

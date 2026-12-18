@@ -100,6 +100,7 @@ FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · ruff · myp
 - ADRs: [docs/adr/](docs/adr/) — rationale for non-trivial statistical decisions
 - Course map: [docs/course-map.md](docs/course-map.md) — where each lesson of the course lives in the repo
 - Testing strategy: [docs/testing/](docs/testing/README.md) — layers of checks, requirement → test map, what is deliberately not tested
+- Deployment: [docs/deploy.md](docs/deploy.md) — Railway, step by step
 - Security: [docs/security.md](docs/security.md) — what is protected and what is deliberately not
 - Agent roles: [docs/agent-roles.md](docs/agent-roles.md)
 - Project card: [project-card.md](project-card.md)
@@ -211,6 +212,7 @@ FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · ruff · myp
 - ADR: [docs/adr/](docs/adr/) — обоснование нетривиальных статистических решений
 - Карта курса: [docs/course-map.md](docs/course-map.md) — где в репозитории результат каждого занятия
 - Стратегия тестирования: [docs/testing/](docs/testing/README.md) — слои проверок, карта «требование → тест», что сознательно не проверяем
+- Деплой: [docs/deploy.md](docs/deploy.md) — Railway по шагам
 - Безопасность: [docs/security.md](docs/security.md) — что защищено и что сознательно нет
 - Роли агентов: [docs/agent-roles.md](docs/agent-roles.md)
 - Карточка проекта: [project-card.md](project-card.md)
