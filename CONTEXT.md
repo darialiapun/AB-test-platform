@@ -1,5 +1,33 @@
 # Контекст сессий
 
+## 2026-12-18: занятие 9 — два агента параллельно в git worktree; песочница агента (занятия 10, 12)
+
+**Оркестрация.** Две независимые задачи отданы двум субагентам одновременно, каждому в свой worktree (записи A и B ниже): A — индекс поддерживаемости (`make mi`), B — проверка зависимостей на typosquatting. Оба работали около 1–2 минут параллельно, оркестратор в это время писал скилл `testing-docs` и песочницу.
+
+**Что пошло не так (урок занятия 9 на практике):**
+- worktree создались от `main` (`6901e19`), а работа последних часов была в ещё не слитых ветках (`security-checks` → `testing-docs` → `docker`). Агент B сам заметил, что нет `make security` и `docs/security.md`, и перемотал свою ветку на `docker`; агент A работал на старой базе.
+- У агента A коммит отклонил pre-commit хук: `core.hooksPath` общий для всех worktree, а `scripts/check_secrets.py` в старой базе ещё не было — `can't open file '.../scripts/check_secrets.py': [Errno 2] No such file or directory`. Агент не стал обходить хук через `--no-verify` и вернул изменения в индексе.
+- Слияние: ветка B влилась автоматически; изменения A наложены как патч (`git apply --3way`) с конфликтами в `Makefile` (`.PHONY`), `requirements-dev.txt` и `CONTEXT.md` — обе стороны сохранены вручную.
+- Вывод записан в `AGENTS.md` («Параллельная работа»): проверять базу worktree и резать задачи по непересекающимся файлам.
+
+**Песочница агента.** `scripts/sandbox.sh` + `sandbox/Dockerfile`: `--network none`, репозиторий `:ro`, `--read-only` + tmpfs `/tmp`, `--cap-drop ALL`, `no-new-privileges`, `--memory 2g`, `--pids-limit 256`, пользователь uid 1000. `make sandbox-test`, `make sandbox-probe`.
+- Red: `SANDBOX_NETWORK=bridge make sandbox-probe` → `Sandbox is leaking: network: reached pypi.org:443` (запись в репозиторий не прошла и так — файл не появился).
+- Green: `Sandbox holds: no network, repository read-only, not root.`; весь набор внутри песочницы — `140 passed`.
+
+**Модель угроз для агентов** — раздел в `docs/security.md`: непрямые промпт-инъекции, MCP (`context7`, чек-лист подключения), усталость от подтверждений, самоотключение защит, чужой код, slopsquatting.
+
+## 2026-12-18: индекс поддерживаемости (занятие 9, агент в worktree A)
+
+**Что сделано:** `scripts/check_maintainability.py` считает radon MI (`mi_visit`, `mi_rank`) для всех `.py` в `app/`, `demo/`, `scripts/` (пустые `__init__.py` пропускаются), печатает таблицу «file MI rank» по возрастанию MI и выходит с кодом 1, если у файла MI < 20. Порог 20 — граница ранга A у radon (A ≥ 20, B 10–19, C < 10): любой файл, сползший в B, — сигнал. Опция `--min` и пути в аргументах — для тестов. `make mi` добавлен в `make check`; `radon==6.0.1` закреплён в `requirements-dev.txt`. Тесты — `tests/test_check_maintainability.py` (3).
+
+**Таблица MI (самые низкие):** `app/significance.py` 33.4, `app/schemas.py` 41.7, `app/storage.py` 45.4, `app/main.py` 47.4, `demo/simulate.py` 60.0; все 11 файлов — ранг A, запас до порога ~13 пунктов.
+
+**Red → green:** тесты написаны против заглушки (`main()` возвращает 0 и ничего не печатает) — 3 failed:
+- `AssertionError: assert 'simple.py' in ''` (простой файл не попал в таблицу);
+- `assert 0 == 1` (при `--min 101` скрипт не упал);
+- `AssertionError: assert 'app/significance.py' in ''` (репозиторий не измерен).
+
+После реализации — 3 passed.
 ## 2026-12-18: проверка зависимостей на typosquatting (занятия 9–10, агент в worktree B)
 
 **Что сделано:** `scripts/check_dependencies.py` разбирает `requirements.txt` и `requirements-dev.txt` (комментарии, пустые строки и `-r` пропускает; extras вроде `uvicorn[standard]` и версии отрезает; имена нормализует по PEP 503) и требует: каждая зависимость закреплена через `==` и есть в явном списке `APPROVED`. Имя не из списка, но на расстоянии Дамерау–Левенштейна ≤ 2 от одобренного или очень популярного пакета (requests, numpy, pandas, django, flask, urllib3, setuptools, pydantic), помечается «looks like '<name>' — possible typosquatting». Расстояние реализовано вручную, без новых зависимостей. Запускается первой строкой `make security`; `radon` внесён в `APPROVED` заранее под параллельную ветку. Тесты — `tests/test_check_dependencies.py` (11). Строка в `docs/security.md` и в таблице слоёв `docs/testing/README.md`.

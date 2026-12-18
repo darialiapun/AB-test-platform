@@ -30,6 +30,7 @@ jobs:
       - run: make lint
       - run: make typecheck
       - run: make test
+      - run: make mi
       - run: make security
 
   docker:

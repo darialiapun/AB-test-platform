@@ -1,4 +1,4 @@
-.PHONY: install install-dev install-hooks security docker-build docker-run docker-smoke lint typecheck check test test-determinism test-perf run demo
+.PHONY: install install-dev install-hooks security docker-build docker-run docker-smoke sandbox-test sandbox-probe mi lint typecheck check test test-determinism test-perf run demo
 
 install:
 	python3 -m pip install -r requirements.txt
@@ -25,10 +25,14 @@ lint:
 typecheck:
 	python3 -m mypy
 
-check: lint typecheck test
+check: lint typecheck test mi
 
 test:
 	python3 -m pytest -m "not perf"
+
+# Lesson 9: radon maintainability index, every file must stay at rank A (MI >= 20).
+mi:
+	python3 scripts/check_maintainability.py
 
 # Lesson 7: the same suite three times - twice in a row and once in reverse order.
 test-determinism:
@@ -57,3 +61,11 @@ docker-run: docker-build
 # Build, start, walk the main scenario over HTTP, stop. Runs in CI.
 docker-smoke:
 	sh scripts/docker_smoke.sh
+
+# Lessons 10/12: run the suite inside the agent sandbox (no network, read-only repo, non-root),
+# and prove the sandbox walls hold.
+sandbox-test:
+	sh scripts/sandbox.sh python3 -m pytest -q -m "not perf" -p no:cacheprovider
+
+sandbox-probe:
+	sh scripts/sandbox.sh python3 sandbox/probe.py
