@@ -20,6 +20,8 @@ FAKE_SECRETS = {
     "Private key": "-----BEGIN " + "RSA PRIVATE KEY-----",
     "Anthropic API key": "sk-ant-" + "api03-" + "z" * 40,
     "Slack token": "xoxb-" + "1234567890-" + "abcdefghij",
+    "GitLab token": "glpat-" + "a1B2c3D4e5F6g7H8i9J0",
+    "OpenAI API key": "sk-" + "proj-" + "a1B2" * 10,
 }
 
 
@@ -48,7 +50,20 @@ def test_line_number_points_at_the_secret() -> None:
     assert find_secrets(text) == ["line 3: AWS access key id"]
 
 
-@pytest.mark.parametrize("path", [".env", "config/.env", ".env.production", "deploy/id_rsa", "key.pem"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".env",
+        "config/.env",
+        ".env.production",
+        "deploy/id_rsa",
+        "key.pem",
+        ".ENV",
+        "KEY.PEM",
+        "ID_RSA",
+        "api.token",
+    ],
+)
 def test_files_that_hold_secrets_are_forbidden(path: str) -> None:
     assert is_forbidden_path(path)
 
@@ -119,3 +134,49 @@ def test_cli_without_arguments_is_a_usage_error() -> None:
     result = subprocess.run([sys.executable, str(SCRIPT)], capture_output=True, text=True)
     assert result.returncode == 2
     assert "usage" in result.stderr.lower()
+
+
+def _scan(repo: Path, mode: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([sys.executable, str(SCRIPT), mode], capture_output=True, text=True, cwd=repo)
+
+
+def test_one_broken_byte_does_not_hide_a_file_from_the_scan(tmp_path: Path) -> None:
+    # A file that is not valid UTF-8 was treated as binary and skipped by --all.
+    repo = _git_repo_with(tmp_path, "config.py", "")
+    secret = FAKE_SECRETS["AWS access key id"].encode()
+    (repo / "config.py").write_bytes(b"# caf\xe9\nKEY = '" + secret + b"'\n")
+    subprocess.run(["git", "add", "config.py"], cwd=repo, check=True)
+    for mode in ("--all", "--staged"):
+        result = _scan(repo, mode)
+        assert result.returncode == 1, mode
+        assert "config.py: line 2: AWS access key id" in result.stderr, mode
+
+
+def test_personal_paths_are_not_committed(tmp_path: Path) -> None:
+    for home in ("/home/" + "alice/project", "/Users/" + "alice/project"):
+        assert find_secrets(f"see {home}\n") == ["line 1: Personal path"]
+    assert find_secrets("docker mounts /home/agent and /Users/<name>/x\n") == []
+
+
+def test_secret_deleted_later_is_still_found_in_history(tmp_path: Path) -> None:
+    repo = _git_repo_with(tmp_path, "a.py", "KEY = '" + FAKE_SECRETS["GitHub classic token"] + "'\n")
+    commit = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x"]
+    subprocess.run(commit, cwd=repo, check=True)
+    (repo / "a.py").write_text("KEY = None\n")
+    subprocess.run(["git", "add", "a.py"], cwd=repo, check=True)
+    subprocess.run(commit, cwd=repo, check=True)
+    assert _scan(repo, "--all").returncode == 0
+    result = _scan(repo, "--history")
+    assert result.returncode == 1
+    assert "a.py: GitHub classic token" in result.stderr
+
+
+@pytest.mark.parametrize(("branch", "code"), [("main", 1), ("feature", 0)])
+def test_pre_commit_hook_stops_direct_commits_to_main(tmp_path: Path, branch: str, code: int) -> None:
+    repo = _git_repo_with(tmp_path, "a.py", "x = 1\n")
+    subprocess.run(["git", "symbolic-ref", "HEAD", f"refs/heads/{branch}"], cwd=repo, check=True)
+    (repo / "scripts").symlink_to(SCRIPT.parent)
+    hook = SCRIPT.parent / "git-hooks" / "pre-commit"
+    result = subprocess.run(["sh", str(hook)], cwd=repo, capture_output=True, text=True)
+    assert result.returncode == code, result.stderr
+    assert ("branch" in result.stderr) == (code == 1)

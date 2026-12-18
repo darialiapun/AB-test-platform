@@ -2,14 +2,17 @@ from typing import Any
 
 from scipy.stats import chisquare
 
-# Floor below which the chi-square goodness-of-fit approximation is not
-# mathematically valid (standard rule of thumb: expected/observed count >=5
-# per cell). This is NOT a claim that 5 users is "enough to reliably detect
-# a mismatch" - it only means the test statistic can be computed at all.
-# A proper power analysis (how many users are needed to reliably catch a
-# given relative skew, mirroring required_sample_size_per_group in
-# significance.py) is deliberately out of scope here - see spec.md REQ-13.
-MIN_USERS_FOR_VALID_SRM_TEST = 5
+# Cochran's rule: the chi-square approximation needs at least 5 EXPECTED users
+# in every group, i.e. total * weight. Observed counts must not decide this: a
+# routing bug that leaves a group almost empty is exactly what SRM has to catch
+# (REQ-13). This is NOT a claim that 5 users is "enough to reliably detect a
+# mismatch"; a power analysis is deliberately out of scope, see REQ-12.
+MIN_EXPECTED_USERS_FOR_VALID_SRM_TEST = 5
+
+TOO_FEW_USERS_WARNING = (
+    "Too few users so far for the SRM chi-square test to be valid: it needs at least "
+    f"{MIN_EXPECTED_USERS_FOR_VALID_SRM_TEST} expected users (total users x weight) in every variant."
+)
 
 # SRM checks conventionally use a stricter alpha than ordinary significance
 # testing (0.01, not 0.05): a false "detected" here means distrusting an
@@ -26,16 +29,18 @@ def detect_srm(variant_results: list[dict[str, Any]], weights: list[int]) -> dic
     variant_results and weights must be in the same variant order (as
     returned by storage.get_results / experiment["variants"]).
 
-    Returns None when any variant has fewer than MIN_USERS_FOR_VALID_SRM_TEST
-    observed users - below that floor the test isn't valid, so no p_value
-    is trustworthy either way (see REQ-13 in spec.md).
+    Returns None when the test would not be valid: some variant is expected to
+    have fewer than MIN_EXPECTED_USERS_FOR_VALID_SRM_TEST users (REQ-13).
     """
-    if any(v["users"] < MIN_USERS_FOR_VALID_SRM_TEST for v in variant_results):
+    total_users = sum(v["users"] for v in variant_results)
+    cells = [(v["users"], total_users * w / 100) for v, w in zip(variant_results, weights, strict=True)]
+
+    # Zero-weight variants exist only in experiments created before REQ-21 forbade them.
+    if any(expected == 0 and observed > 0 for observed, expected in cells):
+        return {"detected": True, "p_value": 0.0}
+    active = [(observed, expected) for observed, expected in cells if expected > 0]
+    if len(active) < 2 or any(expected < MIN_EXPECTED_USERS_FOR_VALID_SRM_TEST for _, expected in active):
         return None
 
-    total_users = sum(v["users"] for v in variant_results)
-    observed = [v["users"] for v in variant_results]
-    expected = [total_users * w / 100 for w in weights]
-
-    _, p_value = chisquare(f_obs=observed, f_exp=expected)
+    _, p_value = chisquare(f_obs=[o for o, _ in active], f_exp=[e for _, e in active])
     return {"detected": bool(p_value < SRM_ALPHA), "p_value": float(p_value)}

@@ -14,8 +14,8 @@ Built during the Agentic Engineering course (MIPT, Fall 2026) using spec-driven 
 
 * **Dashboard:** `/` — the list of experiments, results with a plain-language conclusion (in Russian), and a creation form. No statistics are computed in the browser.
 * **Deterministic bucketing:** a user's variant is computed by hashing (`sha256` of `user_id + experiment_id`), with no stored state — the same user always lands in the same variant.
-* **Automatic choice of statistical test:** z-test or Fisher's exact test, depending on the amount of data in the group (threshold: `np < 5` or `n(1-p) < 5` → Fisher), so the normal approximation is not trusted on small samples.
-* **Honest null:** when there is not enough data for a conclusion (zero conversion in control, an experiment that is too young, a skewed sample ratio), the service returns `status = "insufficient_data"` or `srm = null` together with the reason.
+* **Automatic choice of statistical test:** z-test or Fisher's exact test, depending on the amount of data in the group (Fisher when fewer than 5 conversions or non-conversions are *expected* in some group), so the normal approximation is not trusted on small samples.
+* **Honest null:** when there is not enough data for a conclusion (no users or zero conversions in control, an experiment that is too young, too few users for the SRM check), the service returns `status = "insufficient_data"`, `estimated_days_needed = null` or `srm = null` together with the reason.
 * **Multiple comparisons correction:** with several treatment variants — Benjamini–Hochberg (FDR), with a comparison "family" that includes every comparison that was actually tested and excludes `insufficient_data` (see REQ-10 in [spec.md](spec.md)).
 * **Works for small products:** the platform itself fixes the minimum detectable effect at +20% (no statistics knowledge needed from the owner). Below the required sample size the test is still run (`status = "underpowered"`), with a warning that a significant effect is probably overestimated; every comparison says which uplift is detectable with the data so far (`min_detectable_effect`) and gives a one-sentence plain-language `summary`. See [ADR 0003](docs/adr/0003-platform-chosen-mde-20-and-underpowered-results.md).
 * **Sample ratio mismatch detector (optional):** `?check_srm=true` — a chi-square test of whether the actual distribution of users across variants matches the configured weights; strict threshold `p < 0.01`.
@@ -28,9 +28,9 @@ Built during the Agentic Engineering course (MIPT, Fall 2026) using spec-driven 
 | `GET` | `/` | Dashboard (HTML) |
 | `GET` | `/experiments` | All experiments, newest first, with user counts |
 | `GET` | `/health` | Liveness check: `{"status": "ok"}` |
-| `POST` | `/experiments` | Create an experiment (validation: weights sum to 100, at least 2 variants) |
+| `POST` | `/experiments` | Create an experiment (validation: weights sum to 100, at least 2 variants, unique non-empty names) |
 | `GET` | `/experiments/{id}/variant?user_id=` | Get the variant for a user (deterministic) |
-| `POST` | `/events` | Record an event (e.g. `conversion`) |
+| `POST` | `/events` | Record a `conversion` event |
 | `GET` | `/experiments/{id}/results?check_srm=` | Conversion per variant + statistical significance, optional SRM check |
 
 The full contract with request/response examples is in [spec.md](spec.md#3-контракт-api) (in Russian).
@@ -38,9 +38,10 @@ The full contract with request/response examples is in [spec.md](spec.md#3-ко�
 ## Quick start
 
 ```bash
-make install   # python3 -m pip install -r requirements.txt
+make install   # python3 -m pip install -r requirements-dev.txt
 make test      # full test suite (excluding the perf test)
-make check     # ruff + mypy --strict + tests + maintainability index (needs make install-dev)
+make check     # ruff + mypy --strict + tests + maintainability index
+make test-ui   # dashboard in the installed Google Chrome (Playwright)
 make security  # Bandit, pip-audit, secret scan
 make install-hooks  # pre-commit hook that blocks committing tokens and .env
 make run       # run locally (uvicorn, --reload)
@@ -77,23 +78,23 @@ In the small-business run the true uplift is +80%, the platform sees +102% — e
 
 ## How it is verified
 
-164 tests: 163 in `make test`, plus a separate load test (`make test-perf`), which is excluded from the regular run so as not to make it flaky. The statistical formulas are checked against reference libraries — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — to within 0.001.
+325 tests: 314 in `make test`, 10 in a real browser (`make test-ui`) and a separate load test (`make test-perf`), which is excluded from the regular run so as not to make it flaky. The statistical formulas are checked against reference libraries — `statsmodels.stats.proportion.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — to within 0.001.
 
 Deterministic checks on top of the tests:
 
-* `make lint` — ruff (style, imports, common bugs); `make typecheck` — mypy `--strict` over `app/` and `demo/`; `make check` runs both plus the tests.
+* `make lint` — ruff (style, imports, common bugs); `make typecheck` — mypy `--strict` over `app/`, `demo/`, `scripts/` and the UI tests; `make check` runs both plus the tests.
 * Property-based tests (`tests/test_properties.py`, Hypothesis in derandomized mode): bucketing stays in 0–99 and is stable, p-values are in [0, 1], the BH correction never lowers a p-value, and so on.
 * `make test-determinism` — the suite twice in a row and once in reverse order, to catch order-dependent tests.
-* Mutation testing (`python3 -m mutmut run`, about 15 minutes) over the statistics and bucketing code: of 705 mutants, 656 are killed by the suite, and 4 more by a test added after the last run; the remaining survivors are equivalent mutations (for example `>` → `>=` where equality cannot happen). Gaps it found are closed by `tests/test_mutation_findings.py`.
-* `make security` — Bandit (code), pip-audit (known vulnerabilities in the pinned dependencies) and a secret scan of every tracked file; the same scanner runs as a pre-commit hook. Threat model and known gaps: [docs/security.md](docs/security.md).
+* Mutation testing (`python3 -m mutmut run`, about 15 minutes) over the statistics and bucketing code: 708 of 737 mutants are killed by the suite; the remaining survivors are equivalent mutations (for example `>` → `>=` where equality cannot happen). Gaps it found are closed by `tests/test_mutation_findings.py`.
+* `make security` — Bandit (code), pip-audit (known vulnerabilities in the pinned dependencies) and a secret scan of every tracked file and of the git history; the same scanner runs as a pre-commit hook. Threat model and known gaps: [docs/security.md](docs/security.md).
 
-CI (GitHub Actions) runs lint, typecheck, tests, the maintainability index, `make security` and the Docker smoke test on every push and pull request; `main` accepts only commits whose required CI checks are green.
+CI (GitHub Actions) runs lint, typecheck, tests, the maintainability index, the dashboard in Chrome, `make security`, Semgrep, the Docker smoke test and the agent sandbox on every push and pull request; `main` accepts only commits whose required CI checks are green.
 
-Every behaviour is formalised as an EARS requirement (REQ-1…20; Ubiquitous / Event-driven / Unwanted behaviour / Optional feature templates) with Gherkin acceptance criteria in [spec.md §3.2](spec.md), and decisions with a non-trivial rationale have separate ADRs in [docs/adr/](docs/adr/) (for example, why the confidence interval is always computed with the Wald method, even when Fisher's test is chosen for the p-value).
+Every behaviour is formalised as an EARS requirement (REQ-1…25; Ubiquitous / Event-driven / Unwanted behaviour / Optional feature templates) with Gherkin acceptance criteria in [spec.md §3.2](spec.md), and decisions with a non-trivial rationale have separate ADRs in [docs/adr/](docs/adr/) (for example, why the confidence interval is always computed with the Wald method, even when Fisher's test is chosen for the p-value).
 
 ## Tech stack
 
-FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · ruff · mypy · mutmut · Bandit · pip-audit · GitHub Actions · Docker
+FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · Playwright · ruff · mypy · mutmut · Bandit · Semgrep · pip-audit · GitHub Actions · Docker
 
 ## Documentation (in Russian)
 
@@ -126,8 +127,8 @@ The backend works: experiment creation, bucketing, events, conversion, statistic
 
 * **Дашборд:** `/` — список экспериментов, результаты с выводом простыми словами и форма создания. Статистику страница сама не считает.
 * **Детерминированный бакетинг:** вариант для пользователя вычисляется хэшем (`sha256` от `user_id + experiment_id`), без хранения состояния — один и тот же пользователь всегда попадает в один и тот же вариант.
-* **Автоматический выбор статтеста:** z-test или точный тест Фишера — в зависимости от объёма данных в группе (порог: `np < 5` или `n(1-p) < 5` → Фишер), чтобы не доверять нормальному приближению на малых выборках.
-* **Honest null:** если данных недостаточно для вывода (нулевая конверсия контроля, слишком юный эксперимент, скошенный sample ratio) — сервис возвращает `status = "insufficient_data"` или `srm = null` с объяснением причины.
+* **Автоматический выбор статтеста:** z-test или точный тест Фишера — в зависимости от объёма данных в группе (Фишер, если в какой-то группе *ожидается* меньше 5 конверсий или не-конверсий), чтобы не доверять нормальному приближению на малых выборках.
+* **Honest null:** если данных недостаточно для вывода (нет пользователей или конверсий у контроля, слишком юный эксперимент, мало пользователей для проверки SRM) — сервис возвращает `status = "insufficient_data"`, `estimated_days_needed = null` или `srm = null` с объяснением причины.
 * **Поправка на множественные сравнения:** при нескольких тестовых вариантах — Бенджамини-Хохберга (FDR), с «семьёй» сравнений, куда входят все реально посчитанные сравнения и не входят `insufficient_data` (см. REQ-10 в [spec.md](spec.md)).
 * **Подходит малым продуктам:** минимальный заметный эффект (+20%) задаёт сама платформа, владельцу не нужно разбираться в статистике. Пока объём выборки меньше необходимого, тест всё равно считается (`status = "underpowered"`) с предупреждением, что значимый эффект, скорее всего, завышен; в каждом сравнении есть `min_detectable_effect` (какой прирост заметен на уже собранных данных) и `summary` — вывод одной фразой. См. [ADR 0003](docs/adr/0003-platform-chosen-mde-20-and-underpowered-results.md).
 * **Детектор sample ratio mismatch (опционально):** `?check_srm=true` — хи-квадрат тест на соответствие фактического распределения пользователей по вариантам заданным весам; строгий порог `p < 0.01`.
@@ -140,9 +141,9 @@ The backend works: experiment creation, bucketing, events, conversion, statistic
 | `GET` | `/` | Дашборд (HTML) |
 | `GET` | `/experiments` | Все эксперименты, новые первыми, с числом пользователей |
 | `GET` | `/health` | Проверка, что сервис жив: `{"status": "ok"}` |
-| `POST` | `/experiments` | Создать эксперимент (валидация: сумма весов = 100, минимум 2 варианта) |
+| `POST` | `/experiments` | Создать эксперимент (валидация: сумма весов = 100, минимум 2 варианта, названия не пустые и не повторяются) |
 | `GET` | `/experiments/{id}/variant?user_id=` | Получить вариант для пользователя (детерминированно) |
-| `POST` | `/events` | Записать событие (например, `conversion`) |
+| `POST` | `/events` | Записать событие `conversion` |
 | `GET` | `/experiments/{id}/results?check_srm=` | Конверсия по вариантам + статзначимость, опционально SRM-проверка |
 
 Полный контракт с примерами запросов/ответов — в [spec.md](spec.md#3-контракт-api).
@@ -150,9 +151,10 @@ The backend works: experiment creation, bucketing, events, conversion, statistic
 ## Быстрый старт
 
 ```bash
-make install   # python3 -m pip install -r requirements.txt
+make install   # python3 -m pip install -r requirements-dev.txt
 make test      # полный набор тестов (без perf-теста)
-make check     # ruff + mypy --strict + тесты + индекс поддерживаемости (нужен make install-dev)
+make check     # ruff + mypy --strict + тесты + индекс поддерживаемости
+make test-ui   # дашборд в установленном Google Chrome (Playwright)
 make security  # Bandit, pip-audit, поиск секретов
 make install-hooks  # pre-commit хук: не даёт закоммитить токен или .env
 make run       # запустить локально (uvicorn, --reload)
@@ -189,23 +191,23 @@ python3 -m demo.simulate --scenario ab --base-url http://127.0.0.1:8000   # пр
 
 ## Как это проверяется
 
-164 теста: 163 в `make test`, и отдельный нагрузочный тест (`make test-perf`, не входит в обычный прогон, чтобы не делать его нестабильным). Статистические формулы сверяются с эталонными библиотеками — `scipy.stats.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — с точностью до 0.001.
+325 тестов: 314 в `make test`, 10 в настоящем браузере (`make test-ui`) и отдельный нагрузочный тест (`make test-perf`, не входит в обычный прогон, чтобы не делать его нестабильным). Статистические формулы сверяются с эталонными библиотеками — `statsmodels.stats.proportion.proportions_ztest`, `scipy.stats.fisher_exact`, `statsmodels.stats.multitest.multipletests` — с точностью до 0.001.
 
 Детерминированные проверки поверх тестов:
 
-* `make lint` — ruff (стиль, импорты, типичные ошибки); `make typecheck` — mypy `--strict` по `app/` и `demo/`; `make check` запускает оба и тесты.
+* `make lint` — ruff (стиль, импорты, типичные ошибки); `make typecheck` — mypy `--strict` по `app/`, `demo/`, `scripts/` и UI-тестам; `make check` запускает оба и тесты.
 * Тесты свойств (`tests/test_properties.py`, Hypothesis в детерминированном режиме): бакет всегда в 0–99 и стабилен, p-value в [0, 1], поправка BH никогда не уменьшает p-value и т. д.
 * `make test-determinism` — набор дважды подряд и один раз в обратном порядке, чтобы поймать тесты, зависящие от порядка.
-* Мутационное тестирование (`python3 -m mutmut run`, около 15 минут) кода статистики и бакетинга: из 705 мутантов набор убивает 656, ещё 4 — тестом, добавленным после последнего прогона; оставшиеся выжившие — эквивалентные мутации (например, `>` → `>=` там, где равенство невозможно). Найденные дыры закрыты тестами в `tests/test_mutation_findings.py`.
-* `make security` — Bandit (код), pip-audit (известные уязвимости в закреплённых зависимостях) и поиск секретов во всех файлах репозитория; тот же сканер работает как pre-commit хук. Модель угроз и известные пробелы — [docs/security.md](docs/security.md).
+* Мутационное тестирование (`python3 -m mutmut run`, около 15 минут) кода статистики и бакетинга: из 737 мутантов убито 708; оставшиеся выжившие — эквивалентные мутации (например, `>` → `>=` там, где равенство невозможно). Найденные дыры закрыты тестами в `tests/test_mutation_findings.py`.
+* `make security` — Bandit (код), pip-audit (известные уязвимости в закреплённых зависимостях) и поиск секретов во всех файлах репозитория и в истории git; тот же сканер работает как pre-commit хук. Модель угроз и известные пробелы — [docs/security.md](docs/security.md).
 
-CI (GitHub Actions) на каждый push и pull request запускает линтер, mypy, тесты, индекс поддерживаемости, `make security` и smoke-тест Docker-образа; в `main` попадают только коммиты с зелёными обязательными проверками CI.
+CI (GitHub Actions) на каждый push и pull request запускает линтер, mypy, тесты, индекс поддерживаемости, дашборд в Chrome, `make security`, Semgrep, smoke-тест Docker-образа и песочницу агента; в `main` попадают только коммиты с зелёными обязательными проверками CI.
 
-Каждое поведение формализовано как EARS-требование (REQ-1…20, шаблоны Ubiquitous / Event-driven / Unwanted behavior / Optional feature) с Гёркин-критериями приёмки в [spec.md §3.2](spec.md), и для решений с нетривиальным обоснованием — отдельные ADR в [docs/adr/](docs/adr/) (например, почему доверительный интервал всегда считается по Wald, даже когда для p-value выбран Фишер).
+Каждое поведение формализовано как EARS-требование (REQ-1…25, шаблоны Ubiquitous / Event-driven / Unwanted behavior / Optional feature) с Гёркин-критериями приёмки в [spec.md §3.2](spec.md), и для решений с нетривиальным обоснованием — отдельные ADR в [docs/adr/](docs/adr/) (например, почему доверительный интервал всегда считается по Wald, даже когда для p-value выбран Фишер).
 
 ## Технологии
 
-FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · ruff · mypy · mutmut · Bandit · pip-audit · GitHub Actions · Docker
+FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · Playwright · ruff · mypy · mutmut · Bandit · Semgrep · pip-audit · GitHub Actions · Docker
 
 ## Документация
 

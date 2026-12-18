@@ -1,4 +1,8 @@
 #!/bin/sh
 # Installed by `make install-hooks` (git config core.hooksPath scripts/git-hooks).
-# Blocks a commit that stages a token, a private key or a .env file.
+# Blocks a direct commit to main and a commit that stages a token, a private key or a .env file.
+if [ "$(git symbolic-ref --short -q HEAD)" = "main" ]; then
+    echo "Commit blocked: main only takes pull requests. Make a branch: git switch -c <name>" >&2
+    exit 1
+fi
 exec python3 scripts/check_secrets.py --staged

@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from statsmodels.stats.proportion import confint_proportions_2indep
 
-from app import significance, srm
+from app import enrollment, explanations, sample_size, significance, srm, stat_tests
 from app.bucketing import assign_variant, get_bucket
 
 # --- confidence interval ------------------------------------------------------
@@ -20,33 +20,34 @@ from app.bucketing import assign_variant, get_bucket
 
 @pytest.mark.parametrize(
     ("x1", "n1", "x2", "n2"),
-    [(120, 1000, 160, 1000), (5, 40, 18, 60), (300, 2000, 290, 1500), (1, 10, 9, 10)],
+    [(120, 1000, 160, 1000), (5, 40, 18, 60), (300, 2000, 290, 1500), (1, 10, 9, 10), (9, 10, 1, 10)],
 )
 def test_wald_interval_matches_statsmodels(x1: int, n1: int, x2: int, n2: int) -> None:
     # Survived: `/ n1` -> `* n1`, `(1 - p)` -> `(1 + p)` / `(2 - p)`, alpha/2 -> alpha*2 or alpha/3.
     # The CI was only ever compared with itself; now with an independent reference.
-    lower, upper = significance.wald_confidence_interval(x1, n1, x2, n2)
+    lower, upper = stat_tests.wald_confidence_interval(x1, n1, x2, n2)
     ref_lower, ref_upper = confint_proportions_2indep(x2, n2, x1, n1, method="wald", compare="diff")
-    assert lower == pytest.approx(ref_lower, abs=1e-9)
-    assert upper == pytest.approx(ref_upper, abs=1e-9)
+    # A difference of two shares cannot leave [-1, 1]: the reference itself says +106% for 1/10 vs 9/10.
+    assert lower == pytest.approx(max(ref_lower, -1.0), abs=1e-9)
+    assert upper == pytest.approx(min(ref_upper, 1.0), abs=1e-9)
 
 
 # --- choice between z-test and Fisher -------------------------------------------
 
 
-def test_fisher_threshold_is_strictly_below_five_successes_and_failures() -> None:
-    # Survived: `successes < 5` -> `<= 5` and `failures < 5` -> `<= 5` (the boundary itself).
-    assert significance.should_use_fisher(5, 100, 50, 100) is False
-    assert significance.should_use_fisher(4, 100, 50, 100) is True
-    assert significance.should_use_fisher(95, 100, 50, 100) is False  # exactly 5 failures
-    assert significance.should_use_fisher(96, 100, 50, 100) is True  # 4 failures
+def test_fisher_threshold_is_strictly_below_five_expected_successes_and_failures() -> None:
+    # Survived: `expected < 5` -> `<= 5` (the boundary itself), for successes and for failures.
+    assert stat_tests.should_use_fisher(0, 100, 10, 100) is False  # exactly 5 expected in each
+    assert stat_tests.should_use_fisher(0, 100, 9, 100) is True  # 4.5 expected successes
+    assert stat_tests.should_use_fisher(100, 100, 90, 100) is False  # exactly 5 expected failures
+    assert stat_tests.should_use_fisher(100, 100, 91, 100) is True
 
 
 @pytest.mark.parametrize(("x1", "x2"), [(0, 0), (100, 50)])
 def test_ztest_without_any_variance_returns_p_value_one(x1: int, x2: int) -> None:
     # Survived: `return 1.0` -> `return 2.0` when the pooled rate is 0% or 100%.
     n1, n2 = (100, 50) if x1 == 100 else (100, 100)
-    assert significance.two_proportion_ztest(x1, n1, x2, n2) == 1.0
+    assert stat_tests.two_proportion_ztest(x1, n1, x2, n2) == 1.0
 
 
 # --- bucketing --------------------------------------------------------------------
@@ -112,7 +113,7 @@ def test_additional_users_needed_is_the_deficit_of_the_lagging_group() -> None:
 
 def test_estimated_days_ignores_a_group_that_already_has_enough_users() -> None:
     # Survived: deficit floor 0 -> 1, `deficit == 0` -> `== 1`, `continue` -> `break`.
-    required = significance.required_sample_size_per_group(0.10)
+    required = sample_size.required_sample_size_per_group(0.10)
     assert required is not None
     control = {
         "name": "control",
@@ -187,16 +188,21 @@ def test_srm_uses_configured_uneven_weights() -> None:
 
 
 def test_srm_runs_from_exactly_the_minimum_number_of_users() -> None:
-    # Survived: `users < MIN_USERS_FOR_VALID_SRM_TEST` -> `<=`.
-    minimum = srm.MIN_USERS_FOR_VALID_SRM_TEST
+    # Survived: `expected < MIN_EXPECTED_USERS_FOR_VALID_SRM_TEST` -> `<=`.
+    minimum = srm.MIN_EXPECTED_USERS_FOR_VALID_SRM_TEST
     assert srm.detect_srm(_variants(minimum, minimum), [50, 50]) is not None
     assert srm.detect_srm(_variants(minimum - 1, minimum), [50, 50]) is None
+
+
+def test_srm_is_not_run_when_one_variant_expects_less_than_one_user() -> None:
+    # Survived: `expected > 0` -> `expected > 1`: the tiny variant was dropped and the rest was tested.
+    assert srm.detect_srm(_variants(10, 10, 0), [48, 48, 4]) is None  # 0.8 users expected in the last one
 
 
 def test_assign_variant_falls_back_to_the_last_variant_if_weights_do_not_reach_100() -> None:
     # Survived: the defensive fallback `variants[-1]["name"]` -> other index / None.
     # The API rejects such weights, but the function must still return a real variant.
-    variants: list[dict[str, Any]] = [{"name": "a", "weight": 10}, {"name": "b", "weight": 10}]
+    variants: list[dict[str, Any]] = [{"name": name, "weight": 10} for name in ("a", "x", "b")]
     assert get_bucket("u0", "exp_1") == 52  # beyond the 20 buckets the weights cover
     assert assign_variant(variants, "u0", "exp_1") == "b"
 
@@ -240,8 +246,70 @@ def test_insufficient_data_still_reports_how_many_users_are_needed() -> None:
     control = {"name": "control", "users": 400, "conversions": 40, "conversion_rate": 0.10}
     treatment = {"name": "treatment", "users": 0, "conversions": 0, "conversion_rate": 0.0}
     comparison = _compare(control, treatment, days_ago=2.0)
-    required = significance.required_sample_size_per_group(0.10)
+    required = sample_size.required_sample_size_per_group(0.10)
     assert comparison["status"] == "insufficient_data"
     assert comparison["required_users_per_group"] == required
     assert comparison["additional_users_needed"] == required
     assert "estimated_days_needed" in comparison
+
+
+# --- what is still missing, and for how long ----------------------------------------
+
+
+def test_mde_warning_appears_only_when_the_effect_is_unknown() -> None:
+    # Survived: `[MDE_UNKNOWN_WARNING] if mde is None` -> always. A needless warning hides the real ones.
+    control = {"name": "a", "users": 5000, "conversions": 500, "conversion_rate": 0.1}
+    treatment = {"name": "b", "users": 5000, "conversions": 600, "conversion_rate": 0.12}
+    created_at = (datetime.now(UTC) - timedelta(days=10)).isoformat()
+    comparison = significance.compute_significance([control, treatment], created_at)["comparisons"][0]
+    assert comparison["min_detectable_effect"] is not None
+    assert explanations.MDE_UNKNOWN_WARNING not in comparison["warnings"]
+
+
+def test_one_user_after_exactly_one_hour_is_enough_to_measure_the_rate() -> None:
+    # Survived: `users > 0` -> `> 1`, `elapsed >= 1 hour` -> `>`.
+    assert enrollment.rate_per_day(1, 1 / 24) == pytest.approx(24)
+
+
+def test_nothing_more_is_needed_once_both_groups_are_full() -> None:
+    # Survived: `max(..., 0)` -> `max(..., 1)` and -> no lower bound (a negative number of users).
+    assert enrollment.additional_needed(100, 150, 120) == 0
+
+
+def test_one_missing_user_still_takes_time() -> None:
+    # Survived: `deficit == 0` -> `== 1`, in both places.
+    assert enrollment.estimated_days_needed(100, "a", 99, "b", 99, 10, 10) == (pytest.approx(0.1), None)
+
+
+def test_a_full_group_does_not_affect_the_estimate() -> None:
+    # Survived: `max(required - users, 0)` -> `max(..., 1)`: a full group seemed to miss one user.
+    assert enrollment.estimated_days_needed(100, "a", 150, "b", 50, 0, 10) == (pytest.approx(5), None)
+    assert enrollment.estimated_days_needed(100, "a", 50, "b", 150, 10, 0) == (pytest.approx(5), None)
+
+
+# --- why there is no comparison -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("users", "conversions", "cause"),
+    [
+        (0, 0, "the control variant has no observed users yet, so the target effect size is undefined"),
+        (50, 0, "the control variant has 0 observed conversions, so the target effect size is undefined"),
+        (50, 50, "the control variant already converts 100% of its users, so no uplift is possible"),
+    ],
+)
+def test_reason_for_an_unusable_control_is_exact(users: int, conversions: int, cause: str) -> None:
+    # Survived: changes inside the sentences the owner reads.
+    reasons = explanations.why_not_comparable(
+        {"name": "a", "users": users, "conversions": conversions}, {"name": "b", "users": 50}, None
+    )
+    assert reasons == [f"Cannot estimate the required sample size yet: {cause}."]
+
+
+def test_an_empty_treatment_is_not_blamed_on_the_control() -> None:
+    # Survived: why_not_comparable(..., required_n) -> None: a healthy control was said to convert 100%.
+    control = {"name": "a", "users": 50, "conversions": 5, "conversion_rate": 0.1}
+    treatment = {"name": "b", "users": 0, "conversions": 0, "conversion_rate": 0.0}
+    created_at = (datetime.now(UTC) - timedelta(days=10)).isoformat()
+    comparison = significance.compute_significance([control, treatment], created_at)["comparisons"][0]
+    assert not any("required sample size" in warning for warning in comparison["warnings"])

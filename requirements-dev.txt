@@ -1,5 +1,9 @@
 # Dev-only tools (lesson 7: deterministic checks). Pinned so checks give the same result everywhere.
 -r requirements.txt
+pytest==9.1.1
+httpx==0.28.1
+statsmodels==0.15.0
+playwright==1.66.1
 ruff==0.17.8
 mypy==2.5.0
 hypothesis==6.177.1

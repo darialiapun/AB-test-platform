@@ -14,10 +14,9 @@ from radon.metrics import mi_rank, mi_visit
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DIRS = ("app", "demo", "scripts")
 
-# radon ranks MI as A (>= 20), B (10-19) and C (< 10). The gate holds every file
-# at rank A: a drop to B is the first sign a module has become hard to change.
-# Today's minimum is app/significance.py at ~33, so the gate has headroom.
-MIN_MI = 20.0
+# radon's own rank A starts at 20, which a 400-line module still passes. The course
+# asks for 50-60: below that a file is split, as significance.py was (it had 33).
+MIN_MI = 50.0
 
 
 def collect_files(roots: list[Path]) -> list[Path]:

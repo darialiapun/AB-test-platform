@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from scripts.check_dependencies import check_file
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -65,7 +67,37 @@ def test_requirement_without_version_is_flagged(tmp_path: Path) -> None:
 def test_extras_comments_blank_lines_and_includes_are_handled(tmp_path: Path) -> None:
     text = "# comment\n\n-r other.txt\nuvicorn[standard]==0.54.0  # server\n"
     path = write(tmp_path, text)
+    (tmp_path / "other.txt").write_text("scipy==1.18.1\n")
     assert check_file(path) == []
+
+
+@pytest.mark.parametrize(
+    "include", ["-r evil.txt", "-revil.txt", "--requirement evil.txt", "--requirement=evil.txt"]
+)
+def test_included_files_are_checked_too(tmp_path: Path, include: str) -> None:
+    (tmp_path / "evil.txt").write_text("reqeusts==2.0\n")
+    problems = check_file(write(tmp_path, f"{include}\n"))
+    assert len(problems) == 1
+    assert "evil.txt:1: reqeusts: not on the approved list" in problems[0]
+
+
+def test_missing_include_is_a_problem_and_a_cycle_ends(tmp_path: Path) -> None:
+    assert "cannot read" in check_file(write(tmp_path, "-r nowhere.txt\n"))[0]
+    assert check_file(write(tmp_path, "-r requirements.txt\nscipy==1.18.1\n")) == []
+
+
+def test_hashes_are_accepted_next_to_a_pinned_version(tmp_path: Path) -> None:
+    digest = "sha256:" + "a" * 64
+    path = write(tmp_path, f"scipy==1.18.1 \\\n    --hash={digest} \\\n    --hash={digest}\n")
+    assert check_file(path) == []
+    assert "not pinned" in check_file(write(tmp_path, f"scipy>=1.0 --hash={digest}\n"))[0]
+
+
+@pytest.mark.parametrize(
+    "line", ["--index-url https://evil.example", "-e .", "scipy @ https://evil.example/x.whl"]
+)
+def test_other_sources_of_packages_are_flagged(tmp_path: Path, line: str) -> None:
+    assert check_file(write(tmp_path, line + "\n")) != []
 
 
 def test_names_are_normalized_per_pep_503(tmp_path: Path) -> None:

@@ -1,10 +1,11 @@
-.PHONY: install install-dev install-hooks security docker-build docker-run docker-smoke sandbox-test sandbox-probe mi lint typecheck check test test-determinism test-perf run demo
+.PHONY: install install-dev install-hooks security docker-build docker-run docker-smoke sandbox-test sandbox-probe mi test-ui lint typecheck check test test-determinism test-perf run demo
 
+# Everything `make test` and `make check` need on a clean machine. The service alone
+# needs only requirements.txt (that is what the Docker image installs).
 install:
-	python3 -m pip install -r requirements.txt
-
-install-dev:
 	python3 -m pip install -r requirements-dev.txt
+
+install-dev: install
 
 # Lesson 9/12: git runs scripts/git-hooks/pre-commit before every commit (secret scan).
 install-hooks:
@@ -17,6 +18,7 @@ security:
 	python3 -m bandit -r app demo scripts -q
 	python3 -m pip_audit -r requirements.txt -r requirements-dev.txt
 	python3 scripts/check_secrets.py --all
+	python3 scripts/check_secrets.py --history
 
 lint:
 	python3 -m ruff check .
@@ -28,17 +30,21 @@ typecheck:
 check: lint typecheck test mi
 
 test:
-	python3 -m pytest -m "not perf"
+	python3 -m pytest -m "not perf and not ui"
 
-# Lesson 9: radon maintainability index, every file must stay at rank A (MI >= 20).
+# Lesson 11: the dashboard in the installed Google Chrome, through Playwright.
+test-ui:
+	python3 -m pytest -m ui
+
+# Lesson 9: radon maintainability index, every file must stay at MI >= 50.
 mi:
 	python3 scripts/check_maintainability.py
 
 # Lesson 7: the same suite three times - twice in a row and once in reverse order.
 test-determinism:
-	python3 -m pytest -m "not perf" -q
-	python3 -m pytest -m "not perf" -q
-	python3 -m pytest -m "not perf" -q --reverse
+	python3 -m pytest -m "not perf and not ui" -q
+	python3 -m pytest -m "not perf and not ui" -q
+	python3 -m pytest -m "not perf and not ui" -q --reverse
 
 test-perf:
 	python3 -m pytest -m perf -v
@@ -65,7 +71,7 @@ docker-smoke:
 # Lessons 10/12: run the suite inside the agent sandbox (no network, read-only repo, non-root),
 # and prove the sandbox walls hold.
 sandbox-test:
-	sh scripts/sandbox.sh python3 -m pytest -q -m "not perf" -p no:cacheprovider
+	sh scripts/sandbox.sh python3 -m pytest -q -m "not perf and not ui" -p no:cacheprovider
 
 sandbox-probe:
 	sh scripts/sandbox.sh python3 sandbox/probe.py

@@ -2,7 +2,8 @@
 name: code-mapper
 description: Read-only scout for the AB-test-platform. Use first for any non-trivial change - it maps the relevant code, requirements and invariants and returns a handoff card for the implementer. Never edits files or runs commands.
 tools: Read, Grep, Glob, mcp__context7__resolve-library-id, mcp__context7__query-docs
-model: inherit
+model: sonnet
+maxTurns: 40
 color: blue
 ---
 

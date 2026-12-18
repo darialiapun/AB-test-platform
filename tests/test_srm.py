@@ -1,11 +1,12 @@
 import os
 import tempfile
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app import storage
 from app.main import create_app
-from app.srm import MIN_USERS_FOR_VALID_SRM_TEST, detect_srm
+from app.srm import MIN_EXPECTED_USERS_FOR_VALID_SRM_TEST, detect_srm
 
 
 def make_client() -> tuple[TestClient, str]:
@@ -53,21 +54,38 @@ def test_detect_srm_not_flagged_when_observed_matches_weights_within_noise():
     assert result["p_value"] >= 0.01
 
 
-# --- REQ-13: floor below which the test is not valid ---
+# --- REQ-13: floor below which the test is not valid (expected counts, not observed) ---
 
 
-def test_detect_srm_returns_none_when_any_variant_has_too_few_users():
-    variant_results = [
-        {
-            "name": "control",
-            "users": MIN_USERS_FOR_VALID_SRM_TEST - 1,
-            "conversions": 0,
-            "conversion_rate": 0.0,
-        },
-        {"name": "treatment", "users": 100, "conversions": 0, "conversion_rate": 0.0},
+def _users(*counts: int) -> list[dict]:
+    return [
+        {"name": f"v{i}", "users": n, "conversions": 0, "conversion_rate": 0.0} for i, n in enumerate(counts)
     ]
-    weights = [50, 50]
-    assert detect_srm(variant_results, weights) is None
+
+
+def test_detect_srm_returns_none_when_any_expected_count_is_too_small():
+    floor = MIN_EXPECTED_USERS_FOR_VALID_SRM_TEST
+    assert detect_srm(_users(floor, floor - 1), [50, 50]) is None  # expected 4.5 in each group
+    assert detect_srm(_users(40, 5), [90, 10]) is None  # expected 4.5 in the 10% group
+
+
+@pytest.mark.parametrize(("control", "treatment"), [(1000, 4), (1000, 0), (3, 100)])
+def test_detect_srm_flags_a_group_that_gets_almost_no_traffic(control, treatment):
+    # The worst routing bug must not switch the check off: the expected counts are large.
+    result = detect_srm(_users(control, treatment), [50, 50])
+    assert result is not None
+    assert result["detected"] is True
+
+
+def test_zero_weight_variant_does_not_switch_srm_off_for_the_others():
+    # Such experiments can no longer be created (REQ-21), but the database may hold old ones.
+    result = detect_srm(_users(600, 400, 0), [50, 50, 0])
+    assert result == detect_srm(_users(600, 400), [50, 50])
+    assert result is not None and result["detected"] is True
+
+
+def test_users_in_a_zero_weight_variant_are_a_mismatch():
+    assert detect_srm(_users(50, 50, 1), [50, 50, 0]) == {"detected": True, "p_value": 0.0}
 
 
 # --- API-level tests wiring REQ-12 / REQ-13 into /results ---
@@ -99,7 +117,7 @@ def test_results_endpoint_srm_null_with_warning_when_insufficient_data():
             client, [{"name": "control", "weight": 50}, {"name": "treatment", "weight": 50}]
         )
         populate_assignments(db_path, experiment_id, "control", 3)
-        populate_assignments(db_path, experiment_id, "treatment", 100)
+        populate_assignments(db_path, experiment_id, "treatment", 4)
 
         resp = client.get(f"/experiments/{experiment_id}/results", params={"check_srm": True})
         assert resp.status_code == 200

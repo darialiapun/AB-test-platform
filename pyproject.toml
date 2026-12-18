@@ -3,22 +3,39 @@ line-length = 110
 target-version = "py312"
 
 [tool.ruff.lint]
-# E/W pycodestyle, F pyflakes, I isort, B bugbear, UP pyupgrade, SIM simplify
-select = ["E", "W", "F", "I", "B", "UP", "SIM"]
+# E/W pycodestyle, F pyflakes, I isort, B bugbear, UP pyupgrade, SIM simplify, S security, C901 complexity
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "S", "C901"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert, start the scripts under test and use made-up tokens.
+"tests/**" = ["S101", "S105", "S106", "S603", "S607", "S608"]
+# git only, argument list, no shell (the same reasons as `# nosec` there, see docs/security.md).
+"scripts/check_secrets.py" = ["S603", "S607"]
+# The seeded generator makes the demo reproducible.
+"demo/simulate.py" = ["S311"]
+# Runs inside the sandbox and tries to break out of it.
+"sandbox/probe.py" = ["S108", "S603", "S607"]
 
 [tool.mypy]
 strict = true
 python_version = "3.12"
-files = ["app", "demo"]
+files = ["app", "demo", "scripts", "tests/ui"]
+# The hooks are started as files, so they import each other without a package.
+mypy_path = "scripts/agent_hooks"
+explicit_package_bases = true
 
 [[tool.mypy.overrides]]
-module = ["scipy.*", "statsmodels.*"]
+module = ["scipy.*", "statsmodels.*", "radon.*"]
 ignore_missing_imports = true
 
 [tool.mutmut]
 # Mutate the statistics and bucketing - the code whose correctness the platform sells.
 source_paths = ["app/"]
-do_not_mutate = ["app/main.py", "app/storage.py", "app/schemas.py"]
-also_copy = ["conftest.py", "pytest.ini", "demo/"]
-# The simulator scenarios (10 000 users) and the perf test are too slow to rerun per mutant.
-pytest_add_cli_args_test_selection = ["tests/", "-m", "not perf", "--ignore=tests/test_simulator.py", "--ignore=tests/test_agent_hooks.py"]
+do_not_mutate = ["app/main.py", "app/storage.py", "app/db.py", "app/schemas.py", "app/results_schemas.py"]
+also_copy = ["conftest.py", "pytest.ini", "demo/", "scripts/"]
+# The simulator scenarios (10 000 users), the browser and the perf test are too slow to rerun per
+# mutant; tests of the scripts do not touch app/.
+pytest_add_cli_args_test_selection = ["tests/", "-m", "not perf and not ui", "--ignore=tests/test_simulator.py", "--ignore=tests/test_agent_hooks.py", "--ignore-glob=tests/test_check_*", "--ignore=tests/ui"]
