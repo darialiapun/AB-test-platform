@@ -1,5 +1,7 @@
 # The same gate as `make check` locally (ruff, mypy --strict, tests, maintainability index),
-# plus make security (dependency names, Bandit, pip-audit, secret scan) and the Docker smoke test.
+# plus make security (dependency names, Bandit, pip-audit, secret scan with history), Semgrep,
+# the dashboard in Chrome, the agent sandbox and the Docker smoke test.
+# Actions are pinned by commit: a tag can be moved to other code, a commit cannot.
 # The perf test and mutmut are deliberately left out (see AGENTS.md, «Проверки»).
 name: CI
 
@@ -20,22 +22,29 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          fetch-depth: 0  # the secret scan reads every commit
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements*.txt
-      - run: make install-dev
+      - run: make install
       - run: make lint
       - run: make typecheck
       - run: make test
       - run: make mi
+      - run: make test-ui  # ubuntu-latest has Google Chrome
       - run: make security
+      # In its own environment: its dependencies do not mix with ours.
+      - run: pipx run semgrep==1.190.0 scan --metrics=off --error --config p/python --config p/javascript --config p/dockerfile
 
   docker:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
       - run: make docker-smoke
+      - run: make sandbox-probe
+      - run: make sandbox-test

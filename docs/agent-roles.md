@@ -22,11 +22,14 @@
 | Чтение файлов (Read, Grep, Glob) | ✅ | ✅ | ✅ |
 | Правка файлов (Edit, Write) | ❌ нет в `tools` | ✅ | ❌ нет в `tools` |
 | Bash | ❌ нет в `tools` | ✅ кроме запрещённого хуком | ⚠️ только белый список хука |
-| `make test`, `pytest` | ❌ | ✅ | ✅ |
+| `make check`, `make test…`, `make security`, `pytest tests/…` | ❌ | ✅ | ✅ |
 | `git diff / status / log / show` | ❌ | ✅ | ✅ |
 | `git commit / push` | ❌ | ❌ хук | ❌ хук |
 | `git reset --hard / clean / checkout -- / restore` | ❌ | ❌ хук | ❌ хук |
 | `rm -r…` | ❌ | ❌ хук | ❌ хук |
+| Код в командной строке (`python3 -c`, `bash -c`) | ❌ | ❌ хук | ❌ хук |
+| Правка хуков, сканеров, CI, `.claude/` | ❌ | ❌ хук | ❌ нет в `tools` |
+| `.env` | — | ❌ хук | — |
 | `pip install` (новые зависимости) | ❌ | ❌ хук | ❌ хук |
 | Сеть (`curl`, `wget`) | ❌ | ❌ хук | ❌ хук |
 | Цепочки и перенаправления (`;`, `&&`, `>`, `$( )`) | ❌ | ✅ (кроме запрещённого выше) | ❌ хук |
@@ -38,14 +41,23 @@
 - **Исполнитель** свободен в пределах карточки, но всё необратимое (коммит, push, удаление, новые зависимости, скачивание) остаётся за владельцем.
 - **Приёмщик** не может править ни код, ни тесты — иначе «приёмка» превращается в подгонку под зелёный. Белый список, а не чёрный: всё, что не перечислено, запрещено.
 
+## Модели и лимиты
+
+| Роль | Модель | `maxTurns` | Почему |
+|---|---|---|---|
+| `code-mapper` | sonnet | 40 | чтение и поиск, самая сильная модель не нужна |
+| `implementer` | как в сессии | 80 | самая сложная работа |
+| `verifier` | sonnet | 40 | не та модель, что писала код: у неё другие слепые пятна. Если сессия сама идёт на sonnet, приёмку запускать на opus |
+
 ## Хуки
 
 | Файл | Роль | Тип |
 |---|---|---|
-| `scripts/agent_hooks/implementer_bash_guard.py` | implementer | чёрный список |
-| `scripts/agent_hooks/verifier_bash_allowlist.py` | verifier | белый список |
+| `scripts/agent_hooks/implementer_bash_guard.py` | implementer, Bash | чёрный список |
+| `scripts/agent_hooks/implementer_file_guard.py` | implementer, Read / Edit / Write | защищённые пути (`_protected.py`) |
+| `scripts/agent_hooks/verifier_bash_allowlist.py` | verifier, Bash | белый список команд и их параметров |
 
-Подключены в frontmatter агентов (`hooks.PreToolUse`, matcher `Bash`); блокировка — exit 2 с причиной в stderr, которую видит агент. Поведение скриптов закреплено тестами `tests/test_agent_hooks.py`.
+Подключены в frontmatter агентов (`hooks.PreToolUse`); блокировка — exit 2, и она же, если хук не смог разобрать запрос, с причиной в stderr, которую видит агент. Поведение скриптов закреплено тестами `tests/test_agent_hooks.py`.
 
 > ⚠️ **Хуки из frontmatter работают только в Claude Code с доверенной папкой проекта (workspace trust).** Проверено 2026-12-18: в терминальном Claude Code `verifier` получил `Blocked for the verifier role` на `touch`; в сессии через bb хук не вызвался вовсе, и Bash-ограничения держались только на промпте (см. `CONTEXT.md`). Цепочку ролей запускаем из терминального Claude Code. Запрет правки через Edit/Write (поле `tools`) работает везде.
 

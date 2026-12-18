@@ -10,7 +10,7 @@ from scipy.stats import norm
 from statsmodels.stats.multitest import multipletests
 from statsmodels.stats.proportion import proportions_ztest
 
-from app import significance
+from app import sample_size, significance, stat_tests
 from app.bucketing import assign_variant
 from app.main import create_app
 
@@ -63,33 +63,31 @@ def populate(
 
 def test_ztest_matches_statsmodels_reference():
     x1, n1, x2, n2 = 120, 1000, 160, 1000
-    p_value = significance.two_proportion_ztest(x1, n1, x2, n2)
+    p_value = stat_tests.two_proportion_ztest(x1, n1, x2, n2)
     _, ref_p_value = proportions_ztest([x1, x2], [n1, n2])
     assert abs(p_value - ref_p_value) < 0.001
 
 
 def test_fisher_matches_scipy_reference():
     x1, n1, x2, n2 = 3, 5, 2, 5
-    p_value = significance.fisher_exact_pvalue(x1, n1, x2, n2)
+    p_value = stat_tests.fisher_exact_pvalue(x1, n1, x2, n2)
     _, ref_p_value = scipy_fisher_exact([[x1, n1 - x1], [x2, n2 - x2]], alternative="two-sided")
     assert abs(p_value - ref_p_value) < 0.001
 
 
 def test_switches_to_fisher_for_small_samples():
-    assert significance.should_use_fisher(3, 5, 2, 5) is True
-    assert significance.should_use_fisher(120, 1000, 160, 1000) is False
+    assert stat_tests.should_use_fisher(3, 5, 2, 5) is True
+    assert stat_tests.should_use_fisher(120, 1000, 160, 1000) is False
 
 
 def test_confidence_interval_is_wald_even_when_fisher_is_selected():
     # REQ-3: the CI formula must stay Wald regardless of which test picked
-    # the p-value. Chosen so the sample-size gate passes (both groups well
-    # above required_n for a 0.5 baseline) while the extreme treatment
-    # conversion rate still triggers Fisher (failures=4 < MIN_CELL_COUNT).
-    # If the CI method is ever made method-dependent (see ADR 0001), this
-    # test must change along with it - it should not pass by accident.
-    control = {"name": "control", "users": 1600, "conversions": 800, "conversion_rate": 0.5}
-    treatment = {"name": "treatment", "users": 1600, "conversions": 1596, "conversion_rate": 1596 / 1600}
-    assert significance.should_use_fisher(800, 1600, 1596, 1600) is True
+    # the p-value. Chosen so the sample-size gate passes while the pooled
+    # failure rate (2%) leaves only 4 expected failures per group, so Fisher
+    # is selected. If the CI method is ever made method-dependent (see ADR
+    # 0001), this test must change along with it.
+    control = {"name": "control", "users": 200, "conversions": 192, "conversion_rate": 0.96}
+    treatment = {"name": "treatment", "users": 200, "conversions": 200, "conversion_rate": 1.0}
 
     created_at = (datetime.now(UTC) - timedelta(days=365)).isoformat()
     result = significance.compute_significance([control, treatment], created_at)
@@ -98,14 +96,61 @@ def test_confidence_interval_is_wald_even_when_fisher_is_selected():
     assert comparison["status"] == "ok"
     assert comparison["method"] == "fisher_exact"
 
-    expected_lower, expected_upper = significance.wald_confidence_interval(800, 1600, 1596, 1600)
+    expected_lower, expected_upper = stat_tests.wald_confidence_interval(192, 200, 200, 200)
     assert comparison["confidence_interval"]["lower"] == pytest.approx(expected_lower)
     assert comparison["confidence_interval"]["upper"] == pytest.approx(expected_upper)
 
 
+def test_fisher_is_chosen_by_expected_counts_not_observed_ones():
+    # REQ-25. 5 conversions of 21 look like "enough", but under H0 only 2.2 are expected:
+    # the z-test calls this significant (p = 0.039), the exact test does not (p = 0.056).
+    control = {"name": "control", "users": 1000, "conversions": 100, "conversion_rate": 0.10}
+    treatment = {"name": "treatment", "users": 21, "conversions": 5, "conversion_rate": 5 / 21}
+    created_at = (datetime.now(UTC) - timedelta(days=7)).isoformat()
+    comparison = significance.compute_significance([control, treatment], created_at)["comparisons"][0]
+    _, reference = scipy_fisher_exact([[100, 900], [5, 16]])
+    assert comparison["method"] == "fisher_exact"
+    assert comparison["p_value"] == pytest.approx(reference)
+    assert comparison["significant"] is False
+
+
+def test_ztest_keeps_tiny_p_values_instead_of_rounding_them_to_zero():
+    # REQ-9: 1 - cdf(z) is exactly 0.0 beyond z = 8.3, which also ties BH ranks.
+    x1, n1, x2, n2 = 1000, 10000, 1500, 10000
+    _, reference = proportions_ztest([x1, x2], [n1, n2])
+    p_value = stat_tests.two_proportion_ztest(x1, n1, x2, n2)
+    assert p_value > 0
+    assert p_value == pytest.approx(reference, rel=1e-6)
+
+
+def test_underpowered_result_warns_against_stopping_at_the_first_significant_look():
+    # REQ-16: peeking inflates false positives (ADR 0003) - the owner has to be told.
+    created_at = (datetime.now(UTC) - timedelta(days=7)).isoformat()
+    control = {"name": "control", "users": 100, "conversions": 10, "conversion_rate": 0.10}
+    for conversions in (11, 40):
+        treatment = {
+            "name": "treatment",
+            "users": 100,
+            "conversions": conversions,
+            "conversion_rate": conversions / 100,
+        }
+        comparison = significance.compute_significance([control, treatment], created_at)["comparisons"][0]
+        assert comparison["status"] == "underpowered"
+        assert any("stopping as soon as" in w for w in comparison["warnings"]), conversions
+
+
+def test_overestimation_warning_does_not_call_a_drop_an_uplift():
+    created_at = (datetime.now(UTC) - timedelta(days=7)).isoformat()
+    control = {"name": "control", "users": 100, "conversions": 40, "conversion_rate": 0.40}
+    treatment = {"name": "treatment", "users": 100, "conversions": 10, "conversion_rate": 0.10}
+    comparison = significance.compute_significance([control, treatment], created_at)["comparisons"][0]
+    warning = next(w for w in comparison["warnings"] if "overestimated" in w)
+    assert "uplift" not in warning
+
+
 def test_benjamini_hochberg_matches_statsmodels_reference():
     p_values = [0.001, 0.02, 0.03, 0.4, 0.5, 0.75]
-    adjusted = significance.benjamini_hochberg(p_values)
+    adjusted = stat_tests.benjamini_hochberg(p_values)
     _, ref_adjusted, _, _ = multipletests(p_values, method="fdr_bh")
     for a, ref in zip(adjusted, ref_adjusted, strict=True):
         assert abs(a - ref) < 0.001
@@ -225,8 +270,8 @@ def test_api_returns_statistics_without_rounding():
         comparison = body["significance"]["comparisons"][0]
 
         # The functions are checked against scipy/statsmodels elsewhere; here: exact equality.
-        p_value = significance.two_proportion_ztest(100, 300, 133, 300)
-        lower, upper = significance.wald_confidence_interval(100, 300, 133, 300)
+        p_value = stat_tests.two_proportion_ztest(100, 300, 133, 300)
+        lower, upper = stat_tests.wald_confidence_interval(100, 300, 133, 300)
         assert comparison["method"] == "z-test"
         assert comparison["p_value"] == p_value
         assert comparison["adjusted_p_value"] == p_value  # a single comparison: BH leaves it as is
@@ -324,7 +369,7 @@ def test_multiple_treatments_get_bh_correction():
         ok_comparisons = [c for c in comparisons if c["status"] == "ok"]
         assert len(ok_comparisons) == 2
         p_values = [c["p_value"] for c in ok_comparisons]
-        adjusted_expected = significance.benjamini_hochberg(p_values)
+        adjusted_expected = stat_tests.benjamini_hochberg(p_values)
         for c, expected in zip(ok_comparisons, adjusted_expected, strict=True):
             assert abs(c["adjusted_p_value"] - expected) < 1e-9
             assert c["significant"] == (expected < 0.05)
@@ -370,14 +415,14 @@ def test_bh_family_includes_underpowered_and_excludes_insufficient_data():
 
 
 def test_required_sample_size_is_deterministic():
-    a = significance.required_sample_size_per_group(0.1)
-    b = significance.required_sample_size_per_group(0.1)
+    a = sample_size.required_sample_size_per_group(0.1)
+    b = sample_size.required_sample_size_per_group(0.1)
     assert a == b
     assert a > 0
 
 
 def test_required_sample_size_none_when_baseline_zero():
-    assert significance.required_sample_size_per_group(0.0) is None
+    assert sample_size.required_sample_size_per_group(0.0) is None
 
 
 def test_required_sample_size_uses_20_percent_relative_mde_and_80_percent_power():
@@ -385,7 +430,7 @@ def test_required_sample_size_uses_20_percent_relative_mde_and_80_percent_power(
     # reconstructs the formula independently from scipy primitives, so it
     # fails if RELATIVE_MDE or POWER drift away from 20%/0.80 (see ADR 0003).
     baseline = 0.2
-    required_n = significance.required_sample_size_per_group(baseline)
+    required_n = sample_size.required_sample_size_per_group(baseline)
 
     z_alpha = norm.ppf(1 - 0.05 / 2)
     z_beta = norm.ppf(0.80)
@@ -485,12 +530,12 @@ def test_min_detectable_effect_is_inverse_of_required_sample_size():
     mde = _compare(control, treatment)["min_detectable_effect"]
 
     assert mde is not None
-    assert significance.required_sample_size_per_group(0.10, relative_mde=mde) <= 500
-    assert significance.required_sample_size_per_group(0.10, relative_mde=mde * 0.99) > 500
+    assert sample_size.required_sample_size_per_group(0.10, relative_mde=mde) <= 500
+    assert sample_size.required_sample_size_per_group(0.10, relative_mde=mde * 0.99) > 500
 
 
 def test_min_detectable_effect_reaches_platform_mde_at_required_size():
-    required_n = significance.required_sample_size_per_group(0.10)
+    required_n = sample_size.required_sample_size_per_group(0.10)
     control = {
         "name": "control",
         "users": required_n,
@@ -501,7 +546,7 @@ def test_min_detectable_effect_reaches_platform_mde_at_required_size():
     comparison = _compare(control, treatment)
 
     assert comparison["status"] == "ok"
-    assert comparison["min_detectable_effect"] <= significance.RELATIVE_MDE + 1e-6
+    assert comparison["min_detectable_effect"] <= sample_size.RELATIVE_MDE + 1e-6
 
 
 def test_min_detectable_effect_null_is_explained_when_a_group_has_no_users():

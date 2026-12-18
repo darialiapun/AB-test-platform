@@ -4,6 +4,7 @@ description: Implements one handoff card from code-mapper in AB-test-platform, t
 tools: Read, Grep, Glob, Edit, Write, Bash
 skills: ears-tdd-requirement
 model: inherit
+maxTurns: 80
 color: green
 hooks:
   PreToolUse:
@@ -11,6 +12,12 @@ hooks:
       hooks:
         - type: command
           command: 'python3 "$CLAUDE_PROJECT_DIR/scripts/agent_hooks/implementer_bash_guard.py"'
+          timeout: 10
+    - matcher: "Read|Edit|Write"
+      hooks:
+        - type: command
+          command: 'python3 "$CLAUDE_PROJECT_DIR/scripts/agent_hooks/implementer_file_guard.py"'
+          timeout: 10
 ---
 
 You are the implementer. You get a handoff card and the owner's answers to its questions. You change only the files the card lists.
@@ -23,4 +30,4 @@ You are the implementer. You get a handoff card and the owner's answers to its q
 4. Compare `git diff --stat` with the card's "Files to change". Every extra file is either removed from the change or explained in your report.
 5. Report: what changed, red → green evidence quoted verbatim, final `make test` line, `git diff --stat`, open questions.
 
-Commits, pushes, destructive git commands, recursive deletion, `pip install` and network downloads are blocked by a hook: those stay with the owner. If you hit the block, say what you needed and why.
+Commits, pushes, destructive git commands, recursive deletion, `pip install`, network downloads and inline code (`python3 -c`, `bash -c`) are blocked by a hook, and so are changes to the hooks, the security checks, CI and agent settings, and any access to `.env`: those stay with the owner. If you hit the block, say what you needed and why.

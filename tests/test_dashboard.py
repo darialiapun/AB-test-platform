@@ -71,3 +71,13 @@ def test_dashboard_script_never_builds_html_from_strings(client: TestClient) -> 
     assert script.status_code == 200
     for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("):
         assert sink not in script.text, sink
+
+
+def test_dashboard_page_has_no_address_without_the_policy(client: TestClient) -> None:
+    # index.html used to lie among the static files: /static/index.html was the same page without CSP.
+    assert client.get("/static/index.html").status_code == 404
+
+
+def test_dashboard_asks_not_to_be_indexed(client: TestClient) -> None:
+    # An internal tool without a password: search engines have nothing to do here.
+    assert client.get("/").headers["x-robots-tag"] == "noindex, nofollow"

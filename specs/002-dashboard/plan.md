@@ -7,9 +7,20 @@
 ## Устройство
 
 - `GET /experiments` (REQ-19) — новый эндпоинт: список, новые сверху, с числом пользователей.
-- `GET /` (REQ-20) — HTML-страница; `app/static/` — `index.html`, `dashboard.js`, `dashboard.css`. Без фреймворка и сборки: один экран не оправдывает второй набор зависимостей, Docker-образ не меняется.
+- `GET /` (REQ-20) — HTML-страница; `app/pages/index.html`, `app/static/` — `dashboard.js`, `dashboard.css`. Без фреймворка и сборки: один экран не оправдывает второй набор зависимостей, Docker-образ не меняется.
 - Страница ходит в тот же публичный API, что и продукт; своей статистики не считает. Английские `summary`/`warnings` API остаются как есть, русский вывод страница собирает из структурных полей (`status`, `significant`, конверсии).
 - Результаты запрашиваются с `check_srm=true`: при сломанном разделении трафика вывод не показывается как надёжный.
+
+## Затронутые файлы
+
+| Файл | Что меняется |
+|---|---|
+| `app/storage.py` | `list_experiments` |
+| `app/schemas.py` | `ExperimentListItem` |
+| `app/main.py` | `GET /experiments`, `GET /`, раздача `/static` |
+| `app/pages/index.html`, `app/static/` | страница, стили, скрипт |
+| `tests/test_dashboard.py`, `tests/ui/` | API и заголовки; поведение в браузере (`tests/ui/` добавлены после ревью курса) |
+| `spec.md`, `docs/`, `README.md`, `CONTEXT.md` | REQ-19, REQ-20, карта тестов, модель угроз |
 
 ## Риски
 

@@ -58,7 +58,7 @@ async function listView() {
     table([["Название"], ["Варианты"], ["Создан"], ["Пользователей", true]], experiments.map((e) => [
       el("a", { href: `#/${e.id}` }, e.name || e.id),
       e.variants.map((v) => `${v.name} ${v.weight}%`).join(", "),
-      new Date(e.created_at).toLocaleDateString("ru-RU"),
+      el("span", { className: "nowrap" }, new Date(e.created_at).toLocaleDateString("ru-RU")),
       integer.format(e.users),
     ])),
   ];
@@ -82,7 +82,11 @@ function whatIsMissing(c) {
   text += c.estimated_days_needed === null
     ? ". Срок пока не оценить: мало данных о скорости набора."
     : `. При нынешнем темпе это примерно дней: ${integer.format(Math.ceil(c.estimated_days_needed))}.`;
-  return [el("p", {}, text)];
+  return [
+    el("p", {}, text),
+    el("p", {}, "Не останавливайте тест, как только разница стала значимой: если проверять каждый день и " +
+      "остановиться в удачный момент, ложных побед будет больше обычных 5%."),
+  ];
 }
 
 function verdict(c, variants) {
@@ -118,25 +122,42 @@ function verdict(c, variants) {
     el("p", {}, noticeable), range, ...whatIsMissing(c));
 }
 
-function details(comparisons) {
-  const number = (value) => value === null ? "нет" : value < 0.0001 ? "< 0,0001"
-    : value.toLocaleString("ru-RU", { maximumFractionDigits: 4 });
+function srmText(srm) {
+  if (!srm) return "Разделение трафика (SRM): пока не проверить, пользователей слишком мало.";
+  return `Разделение трафика (SRM): ${srm.detected ? "не совпадает с заданным" : "совпадает с заданным"}, ` +
+    `p-value ${shortNumber(srm.p_value)}.`;
+}
+
+const shortNumber = (value) => value === null ? "нет" : value < 0.0001 ? "< 0,0001"
+  : value.toLocaleString("ru-RU", { maximumFractionDigits: 4 });
+
+// English `warnings` of the API are not repeated: the verdict above says the same in Russian.
+function details(comparisons, srm) {
   return el("details", {},
     el("summary", {}, "Подробности для аналитика"),
     table([["Сравнение"], ["Метод"], ["p-value", true], ["С поправкой", true]], comparisons.map((c) => [
-      `${c.variant} / ${c.control}`, c.method ?? "нет", number(c.p_value), number(c.adjusted_p_value)])),
-    ...comparisons.flatMap((c) => c.warnings).map((text) => el("p", { className: "muted", lang: "en" }, text)));
+      `${c.variant} / ${c.control}`, c.method ?? "нет", shortNumber(c.p_value), shortNumber(c.adjusted_p_value)])),
+    el("p", { className: "muted" }, srmText(srm)));
 }
 
-function howToConnect(id) {
-  return [
-    el("h2", {}, "Как подключить к продукту"),
+function howToConnect(id, open) {
+  const requests = `GET ${location.origin}/experiments/${id}/variant?user_id=ID_ПОЛЬЗОВАТЕЛЯ\n\n` +
+    `POST ${location.origin}/events\n` +
+    `{"experiment_id": "${id}", "user_id": "ID_ПОЛЬЗОВАТЕЛЯ", "event_type": "conversion"}`;
+  const copy = el("button", { type: "button", className: "secondary", onclick: async () => {
+    try {
+      await navigator.clipboard.writeText(requests);
+      copy.textContent = "Скопировано";
+    } catch {
+      copy.textContent = "Не получилось, выделите текст вручную";
+    }
+  } }, "Скопировать");
+  return el("details", { open },
+    el("summary", {}, "Как подключить к продукту"),
     el("p", {}, "Передайте разработчику два запроса. Первый узнаёт вариант для пользователя, " +
       "второй сообщает, что пользователь совершил целевое действие."),
-    el("pre", {}, `GET ${location.origin}/experiments/${id}/variant?user_id=ID_ПОЛЬЗОВАТЕЛЯ\n\n` +
-      `POST ${location.origin}/events\n` +
-      `{"experiment_id": "${id}", "user_id": "ID_ПОЛЬЗОВАТЕЛЯ", "event_type": "conversion"}`),
-  ];
+    el("pre", {}, requests),
+    copy);
 }
 
 async function resultsView(id) {
@@ -177,13 +198,15 @@ async function resultsView(id) {
       ])),
     el("div", { className: "actions" },
       el("button", { type: "button", className: "secondary", onclick: render }, "Обновить")),
-    ...(hasUsers ? [details(significance.comparisons)] : howToConnect(id)),
+    ...(hasUsers ? [details(significance.comparisons, srm)] : []),
+    howToConnect(id, !hasUsers),
   ];
 }
 
 // --- creation form ------------------------------------------------------------
 
 function formProblem(name, variants) {
+  if (variants.length < 2) return "Нужно минимум два варианта: контроль и новый.";
   if (!name) return "Введите название эксперимента.";
   if (variants.some((v) => !v.name)) return "Введите название каждого варианта.";
   if (new Set(variants.map((v) => v.name)).size < variants.length) return "Названия вариантов должны отличаться.";
@@ -200,12 +223,14 @@ function createView() {
   const error = el("p", { className: "error", role: "alert" });
   const submit = el("button", { type: "submit" }, "Создать эксперимент");
   let nextId = 0;
+  let weightsTyped = false; // once the owner typed a weight, it is theirs: never overwrite it
 
   const relabel = () => [...rows.children].forEach((row, i) => {
     row.querySelector(".name-label").textContent = i === 0 ? "Контроль (как сейчас)" : `Новый вариант ${i}`;
     row.querySelector("button").hidden = i === 0 || rows.children.length <= 2;
   });
   const splitEvenly = () => {
+    if (weightsTyped) return;
     const weights = [...rows.querySelectorAll(".weight")];
     const base = Math.floor(100 / weights.length);
     weights.forEach((input, i) => { input.value = base + (i < 100 % weights.length ? 1 : 0); });
@@ -216,7 +241,8 @@ function createView() {
       el("div", {}, el("label", { className: "name-label", htmlFor: `variant-${id}` }),
         el("input", { id: `variant-${id}`, className: "variant-name", value, autocomplete: "off" })),
       el("div", {}, el("label", { htmlFor: `weight-${id}` }, "Доля, %"),
-        el("input", { id: `weight-${id}`, className: "weight", type: "number", min: 1, max: 99, step: 1 })),
+        el("input", { id: `weight-${id}`, className: "weight", type: "number", min: 1, max: 99, step: 1,
+          oninput: () => { weightsTyped = true; } })),
       el("button", { type: "button", className: "secondary", onclick: () => {
         row.remove(); relabel(); splitEvenly();
       } }, "Убрать"));

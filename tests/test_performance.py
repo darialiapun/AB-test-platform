@@ -27,8 +27,11 @@ def _bulk_seed(db_path: str, experiment_id: str, per_variant: int) -> None:
         for i in range(per_variant):
             user_id = f"{variant}_{i}"
             assignment_rows.append((experiment_id, user_id, variant, now))
-            if i < n_conversions:
-                event_rows.append((experiment_id, user_id, "conversion", now))
+            # Every user sends an event, as REQ-11 counts events; only some of them are
+            # in this experiment's conversions, the rest belong to a neighbouring one.
+            owner = experiment_id if i < n_conversions else "exp_2"
+            event_rows.append((owner, user_id, "conversion", now))
+    assert len(event_rows) == N_EVENTS
 
     conn = sqlite3.connect(db_path)
     try:

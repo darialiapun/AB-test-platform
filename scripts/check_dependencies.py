@@ -7,6 +7,8 @@ requirements file, so every requirement must be:
 1. pinned with `==` (what was reviewed is what gets installed);
 2. named in the explicit allowlist `APPROVED` below.
 
+Files included with `-r` are checked the same way.
+
 Adding a dependency means editing `APPROVED` on purpose, in the same commit.
 
 Usage:
@@ -36,6 +38,7 @@ APPROVED = frozenset(
         "bandit",
         "pip-audit",
         "radon",
+        "playwright",
     }
 )
 
@@ -50,6 +53,8 @@ DEFAULT_FILES = (ROOT / "requirements.txt", ROOT / "requirements-dev.txt")
 # name, optional [extras], then the rest (version specifier, markers).
 REQUIREMENT = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*(.*)$")
 PINNED = re.compile(r"^==\s*[^\s,;=<>!~*]+$")
+INCLUDE = re.compile(r"^(?:-r|--requirement)(?:\s+|=)?(?P<file>\S.*)$")
+HASH = re.compile(r"\s--hash=sha256:[0-9a-f]{64}(?=\s|$)")
 
 
 def normalize(name: str) -> str:
@@ -87,9 +92,9 @@ def lookalike(name: str) -> str | None:
 
 
 def check_line(line: str) -> list[str]:
-    """Problems with one requirements line; empty for comments, blanks and `-r` includes."""
-    line = line.split(" #", 1)[0].split("\t#", 1)[0].strip()
-    if not line or line.startswith("#") or line.startswith(("-r ", "--requirement")):
+    """Problems with one requirements line without its comment; empty for a blank line."""
+    line = HASH.sub("", line).strip()
+    if not line:
         return []
     match = REQUIREMENT.match(line)
     if match is None:
@@ -110,10 +115,36 @@ def check_line(line: str) -> list[str]:
     return problems
 
 
-def check_file(path: Path) -> list[str]:
+def logical_lines(text: str) -> list[tuple[int, str]]:
+    """(number, line) without comments; lines ending in a backslash are joined, as pip does."""
+    result = []
+    start, buffer = 0, ""
+    for number, raw in enumerate(text.splitlines(), start=1):
+        start = start or number
+        buffer += re.sub(r"(^|\s)#.*$", "", raw)
+        if buffer.endswith("\\"):
+            buffer = buffer[:-1] + " "
+            continue
+        result.append((start, buffer.strip()))
+        start, buffer = 0, ""
+    return [*result, (start, buffer.strip())] if buffer else result
+
+
+def check_file(path: Path, seen: frozenset[Path] = frozenset()) -> list[str]:
+    """Problems in the file and in every file it includes with `-r`."""
+    if path.resolve() in seen:
+        return []
+    try:
+        text = path.read_text()
+    except OSError as error:
+        return [f"{path}: cannot read ({error.strerror})"]
     problems = []
-    for number, line in enumerate(path.read_text().splitlines(), start=1):
-        problems.extend(f"{path}:{number}: {problem}" for problem in check_line(line))
+    for number, line in logical_lines(text):
+        include = INCLUDE.match(line)
+        if include:
+            problems.extend(check_file(path.parent / include["file"], seen | {path.resolve()}))
+        else:
+            problems.extend(f"{path}:{number}: {problem}" for problem in check_line(line))
     return problems
 
 

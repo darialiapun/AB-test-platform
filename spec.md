@@ -44,6 +44,7 @@
 ```
 Правило: сумма `weight` по вариантам должна быть равна 100, иначе 400.
 Правило: передано должно быть не менее двух вариантов, иначе 400.
+Правило: названия вариантов внутри эксперимента не повторяются, иначе 400; пустое название или `weight` меньше 1 — 422 (REQ-21).
 
 ### `GET /experiments`
 Список экспериментов, новые первыми (REQ-19).
@@ -79,32 +80,44 @@
 // ответ 201
 {"status": "recorded"}
 ```
+Правило: `event_type` — только `"conversion"`, `user_id` не пустой, иначе 422 (REQ-22).
 
 ### `GET /experiments/{id}/results`
 Получить результаты.
 ```json
-// ответ 200 (МВП)
+// GET /experiments/exp_1/results?check_srm=true, ответ 200 (числа сокращены для чтения, API их не округляет)
 {
   "variants": [
-    {"name": "control", "users": 512, "conversions": 40, "conversion_rate": 0.078},
-    {"name": "treatment", "users": 498, "conversions": 61, "conversion_rate": 0.122}
-  ]
-}
-// ответ 200 (полная версия, добавляется значимость)
-{
-  "variants": [...],
-  "significance": {"p_value": 0.031, "significant": true, "method": "two-proportion z-test"}
+    {"name": "control", "users": 505, "conversions": 42, "conversion_rate": 0.0832},
+    {"name": "treatment", "users": 495, "conversions": 83, "conversion_rate": 0.1677}
+  ],
+  "significance": {
+    "alpha": 0.05,
+    "comparisons": [{
+      "variant": "treatment", "control": "control", "status": "underpowered",
+      "summary": "'treatment' converts better than 'control' (+102%), and the difference is ...",
+      "min_detectable_effect": 0.67,
+      "method": "z-test", "p_value": 0.0000534, "adjusted_p_value": 0.0000534, "significant": true,
+      "confidence_interval": {"lower": 0.0437, "upper": 0.1253},
+      "required_users_per_group": 4712, "additional_users_needed": 4217, "estimated_days_needed": null,
+      "warnings": ["Cannot estimate days needed yet: ...", "The required sample size is not reached yet. ..."]
+    }],
+    "zero_conversion_warnings": []
+  },
+  "srm": {"detected": false, "p_value": 0.752},
+  "srm_warning": null
 }
 ```
+Без `check_srm=true` поля `srm` и `srm_warning` равны `null`.
 
 ### 3.1 Контракт значимости (полная версия, детали поведения)
 
 - **Контроль определяется позиционно**: контроль — первый вариант в списке `variants`, в порядке, в котором он был передан в `POST /experiments` при создании. Имя `"control"` не зарезервировано и не проверяется — ответственность за порядок несёт вызывающая сторона.
 - Каждый тестовый (не первый) вариант сравнивается только с контролем; результаты сравнений возвращаются в том же порядке, в котором варианты были созданы.
-- **Доверительный интервал всегда считается по формуле Wald**, независимо от того, какой тест выбран для p-value (z-test или точный тест Фишера). Это осознанное ограничение v1: для малых выборок, где выбирается Фишер именно из-за того, что нормальное приближение ненадёжно, Wald CI — то же приближение, с типичными проблемами покрытия у границ 0%/100%. Переход на Wilson/Clopper-Pearson для этого случая в v1 не делается.
+- **Доверительный интервал всегда считается по формуле Wald**, независимо от того, какой тест выбран для p-value (z-test или точный тест Фишера). Это осознанное ограничение v1: для малых выборок, где выбирается Фишер именно из-за того, что нормальное приближение ненадёжно, Wald CI — то же приближение, с типичными проблемами покрытия у границ 0%/100%. Переход на Wilson/Clopper-Pearson для этого случая в v1 не делается. Границы обрезаются до `[-1, 1]`: разница двух долей не может быть больше 100 п.п.
 - Если конверсия варианта равна 0%, в ответ добавляется предупреждение вида: `Variant '<name>' has 0% conversions out of <N> users. This may be a real result or a tracking/integration problem - it does not by itself indicate which.` Предупреждение называет факт и обе возможные причины, не утверждая, что это техническая проблема.
 - **Три статуса сравнения.** `ok` — в обеих группах набран необходимый объём (`required_users_per_group`), тест посчитан. `underpowered` — в обеих группах есть пользователи, но объём ещё меньше необходимого: тест всё равно считается (p-value, интервал, `significant`), и дополнительно возвращаются `required_users_per_group`, `additional_users_needed`, `estimated_days_needed`. `insufficient_data` — тест посчитать невозможно (в одной из групп 0 пользователей) либо базовая конверсия контроля не определена или насыщена (0 или 100% конверсий, REQ-6). См. ADR 0003.
-- Если сравнение `underpowered` и `significant = true`, в `warnings` добавляется предупреждение, что наблюдаемый размер эффекта, скорее всего, завышен (на малой выборке значимыми оказываются в первую очередь случайно завышенные оценки).
+- Если сравнение `underpowered` и `significant = true`, в `warnings` добавляется предупреждение, что наблюдаемый размер эффекта, скорее всего, завышен (на малой выборке значимыми оказываются в первую очередь случайно завышенные оценки). При любом `underpowered` в `warnings` есть предупреждение о подглядывании (peeking): если проверять результат каждый день и остановиться, как только он стал значимым, ложных побед будет больше 5%.
 - **`min_detectable_effect`** — наименьший относительный прирост конверсии к контролю, который текущий объём данных (меньшая из двух групп) позволяет заметить с той же мощностью 0.80 и alpha 0.05. Это та же формула, что для `required_users_per_group`, решённая относительно MDE. Считается по объёму данных и конверсии контроля, а не по наблюдаемой разнице: подбор MDE по наблюдаемому эффекту был бы порочным кругом.
 - **`summary`** — одна фраза на простом языке для владельца эксперимента, который не разбирается в статистике: значима ли разница и в какую сторону, или какой эффект пока можно заметить и сколько ещё ждать. Подробности остаются в структурированных полях.
 - Если необходимый объём выборки невозможно оценить (у контроля пока 0 пользователей или 0 наблюдённых конверсий при любом количестве пользователей — целевой эффект не определён; либо контроль уже конвертирует 100% пользователей — прирост невозможен), статус сравнения — `insufficient_data` без числовой оценки и без p-value, даже если в обеих группах есть пользователи, и в `warnings` добавляется объяснение причины: `Cannot estimate the required sample size yet: the control variant has no observed users yet, so the target effect size is undefined.` (или `has 0 observed conversions, so the target effect size is undefined.`, или `already converts 100% of its users, so no uplift is possible.`)
@@ -134,8 +147,8 @@
 **REQ-3.** Сервис SHALL всегда вычислять `confidence_interval` по формуле Wald, независимо от того, какой тест (z-test или Фишер) выбран для p-value.
 - Дано: сравнение варианта с контролем, где объём данных мал и для p-value выбран точный тест Фишера.
 - Когда: рассчитывается `confidence_interval` для этого сравнения.
-- Тогда: границы интервала вычислены по формуле Wald (`wald_confidence_interval`), той же, что и при z-test — не Wilson, не Clopper-Pearson.
-- Проверяется: `test_confidence_interval_is_wald_even_when_fisher_is_selected` — сверяет CI, возвращённый через `compute_significance` в сценарии, где выбран Фишер, с `wald_confidence_interval`, вызванной независимо на тех же входных данных. См. ADR 0001.
+- Тогда: границы интервала вычислены по формуле Wald (`wald_confidence_interval`), той же, что и при z-test — не Wilson, не Clopper-Pearson, — и обрезаны до `[-1, 1]`.
+- Проверяется: `test_confidence_interval_is_wald_even_when_fisher_is_selected` — сверяет CI, возвращённый через `compute_significance` в сценарии, где выбран Фишер, с `wald_confidence_interval`, вызванной независимо на тех же входных данных; `test_wald_interval_matches_statsmodels` — формула и обрезание. См. ADR 0001.
 
 **REQ-4.** Сервис SHALL вычислять скорость накопления пользователей (`rate_per_day`) отдельно для каждого варианта (его users / дни с момента создания эксперимента), а не усреднённо по эксперименту.
 - Дано: эксперимент с неравным сплитом трафика и/или неравным накопленным количеством пользователей у контроля и у тестового варианта.
@@ -147,7 +160,7 @@
 - Дано: любой расчёт значимости.
 - Когда: сформирован JSON-ответ `/results`.
 - Тогда: числовые поля содержат полную точность float, без принудительного округления до фиксированного числа знаков.
-- Проверяется: `test_api_returns_statistics_without_rounding` — ответ API совпадает с прямым расчётом значение в значение (на версии с `round(p_value, 4)` тест падает: `assert 0.0057 == 0.005705241226001245`).
+- Проверяется: `test_api_returns_statistics_without_rounding` — ответ API совпадает с прямым расчётом значение в значение (на версии с `round(p_value, 4)` тест падает: `assert 0.0057 == 0.005705241226001245`); `test_ztest_keeps_tiny_p_values_instead_of_rounding_them_to_zero` — очень маленький p-value не превращается в `0.0`.
 
 **REQ-10.** Сервис SHALL считать `m` (размер семьи) для поправки Бенджамини-Хохберга равным числу сравнений, для которых тест действительно посчитан (статусы `ok` и `underpowered`), исключая сравнения со статусом `insufficient_data`.
 - Дано: эксперимент с несколькими тестовыми вариантами: у одного достаточно данных (`ok`), у другого мало (`underpowered`), у третьего нет пользователей (`insufficient_data`).
@@ -167,6 +180,12 @@
 - Когда: запрошены `/results`.
 - Тогда: при `significant = true` фраза называет направление («converts better/worse»), относительный размер эффекта и то, что разница статистически значима; для `underpowered` добавляет, что реальный эффект, вероятно, меньше. При `significant = false` — что значимой разницы пока нет, какой прирост можно заметить на текущих данных (`+X%`) и, для `underpowered`, примерно сколько дней ещё ждать. При `insufficient_data` — что сравнить пока нельзя.
 - Проверяется: `test_summary_for_significant_underpowered_result_names_direction_and_caveat`, `test_summary_for_not_significant_result_names_detectable_effect_and_days`, `test_summary_for_insufficient_data_says_comparison_is_not_possible_yet`.
+
+**REQ-25.** Сервис SHALL выбирать точный тест Фишера, если хотя бы в одной группе **ожидаемое** при нулевой гипотезе число конверсий или не-конверсий меньше 5, и z-test в остальных случаях.
+- Дано: контроль 100 конверсий из 1000, тестовый вариант 5 из 21. Общая конверсия 10,3%, поэтому во второй группе ожидается 2,2 конверсии, хотя наблюдается 5.
+- Когда: запрошены `/results`.
+- Тогда: `method = "fisher_exact"`, `p_value ≈ 0.056`, `significant = false`. (Z-test дал бы 0.039 — ложную значимость.)
+- Проверяется: `test_fisher_is_chosen_by_expected_counts_not_observed_ones`, `test_fisher_threshold_is_strictly_below_five_expected_successes_and_failures`, `test_switches_to_fisher_for_small_samples`. См. ADR 0004.
 
 #### Event-driven
 
@@ -193,7 +212,7 @@
 - Дано: сервис запущен; существует эксперимент с именем `<img src=x onerror=alert(1)>`.
 - Когда: владелец открывает `/`.
 - Тогда: страница показывает имя как обычный текст; заголовок `Content-Security-Policy` запрещает inline-скрипты и чужие источники; все файлы страницы отдаёт сам сервис.
-- Проверяется: `test_dashboard_page_and_its_files_are_served`, `test_dashboard_forbids_inline_and_foreign_scripts`, `test_dashboard_script_never_builds_html_from_strings` (`tests/test_dashboard.py`). Поведение в браузере (создание, вывод, переходы) автотестом не покрыто, проверяется вручную.
+- Проверяется: `test_dashboard_page_and_its_files_are_served`, `test_dashboard_forbids_inline_and_foreign_scripts`, `test_dashboard_script_never_builds_html_from_strings` (`tests/test_dashboard.py`). `test_dashboard_page_has_no_address_without_the_policy` (страница доступна только по `/`, с заголовком), `test_dashboard_asks_not_to_be_indexed`. В настоящем браузере — `tests/ui/test_dashboard_ui.py` (`make test-ui`): создание, нельзя убрать контроль, HTML в имени, скрытый вывод при SRM, узкий экран 375 px.
 - Примечание: страница не считает статистику сама, а переводит на русский готовые поля `/results` (`status`, `significant`, конверсии). Она запрашивает `check_srm=true`; при `srm.detected = true` вместо вывода «лучше / хуже» показывает предупреждение (см. SRM в `GLOSSARY.md`).
 
 #### Optional feature
@@ -233,11 +252,12 @@
 - Тогда: `estimated_days_needed = null`, и `warnings` содержит запись, упоминающую "enrollment rate" и имя затронутого варианта.
 - Проверяется: `test_estimated_days_is_none_when_experiment_too_young_to_measure_rate`.
 
-**REQ-13.** IF передан `check_srm=true`, но хотя бы у одного варианта `users < MIN_USERS_FOR_VALID_SRM_TEST` (5), THEN сервис SHALL вернуть `srm = null` с `srm_warning`, объясняющим, что наблюдений недостаточно, чтобы хи-квадрат тест был математически валиден.
-- Дано: эксперимент с `check_srm=true`, у одного из вариантов `users < 5`.
+**REQ-13.** IF передан `check_srm=true`, но хотя бы у одного варианта **ожидаемое** число пользователей (всего пользователей × `weight` / 100) меньше `MIN_EXPECTED_USERS_FOR_VALID_SRM_TEST` (5), THEN сервис SHALL вернуть `srm = null` с `srm_warning`, объясняющим, что наблюдений недостаточно, чтобы хи-квадрат тест был математически валиден.
+- Дано: эксперимент 50/50 с `check_srm=true`, всего 7 пользователей (ожидается по 3,5). Обратный случай: 1000 и 4 пользователя — ожидается по 502, проверка выполняется и находит перекос.
 - Когда: `GET /results?check_srm=true`.
-- Тогда: `srm = null`, `srm_warning` содержит объяснение, упоминающее валидность теста (не "надёжность" — порог защищает только от невалидной математики, не гарантирует, что при user count чуть выше порога тест имеет достаточную мощность, чтобы реально поймать перекос).
-- Проверяется: `test_detect_srm_returns_none_when_any_variant_has_too_few_users`, `test_results_endpoint_srm_null_with_warning_when_insufficient_data`.
+- Тогда: `srm = null`, `srm_warning` содержит объяснение, упоминающее валидность теста (не "надёжность" — порог защищает только от невалидной математики, не гарантирует, что чуть выше порога тест имеет достаточную мощность, чтобы реально поймать перекос).
+- Проверяется: `test_detect_srm_returns_none_when_any_expected_count_is_too_small`, `test_detect_srm_flags_a_group_that_gets_almost_no_traffic`, `test_results_endpoint_srm_null_with_warning_when_insufficient_data`; эксперименты с `weight = 0`, созданные до REQ-21, — `test_zero_weight_variant_does_not_switch_srm_off_for_the_others`, `test_users_in_a_zero_weight_variant_are_a_mismatch`.
+- Примечание: раньше порог смотрел на наблюдаемые числа, и самый тяжёлый сбой (почти пустая группа) отключал проверку. См. ADR 0004.
 
 **REQ-14.** IF в `POST /experiments` передано меньше двух вариантов, THEN сервис SHALL отклонить запрос с 400 и не создавать эксперимент.
 - Дано: тело запроса `POST /experiments` с `variants`, содержащим 0 или 1 элемент.
@@ -246,12 +266,38 @@
 - Проверяется: `test_create_experiment_rejects_fewer_than_two_variants` (`tests/test_experiments.py`).
 - Примечание: ранее эта проверка жила в `GET /experiments/{id}/results` (см. историю REQ до этой правки) — после переноса в `POST /experiments` создать эксперимент с одним вариантом стало невозможно, поэтому проверка в `/results` убрана как недостижимый код. `test_single_variant_experiment_rejected_at_creation` (`tests/test_significance.py`) оставлен как регрессионный тест на тот же сквозной сценарий через `POST /experiments`.
 
-**REQ-16.** IF в обеих группах сравнения есть пользователи, но хотя бы в одной их меньше `required_users_per_group`, THEN сервис SHALL всё равно посчитать тест (p-value, доверительный интервал, `significant`), вернуть `status = "underpowered"` вместе с `required_users_per_group`, `additional_users_needed`, `estimated_days_needed`, а при `significant = true` — добавить в `warnings` предупреждение о вероятно завышенном размере эффекта.
+**REQ-16.** IF в обеих группах сравнения есть пользователи, но хотя бы в одной их меньше `required_users_per_group`, THEN сервис SHALL всё равно посчитать тест (p-value, доверительный интервал, `significant`), вернуть `status = "underpowered"` вместе с `required_users_per_group`, `additional_users_needed`, `estimated_days_needed`, добавить в `warnings` предупреждение о подглядывании, а при `significant = true` — ещё и о вероятно завышенном размере эффекта.
 - Дано: эксперимент, где в обеих группах меньше пользователей, чем нужно по REQ-2 (например, 100 и 100 при конверсии контроля 10%).
 - Когда: запрошены `/results`.
 - Тогда: `status = "underpowered"`, `p_value` и `significant` заполнены, `additional_users_needed > 0`; если разница значима — в `warnings` есть текст со словом `overestimated`, если нет — такого текста нет.
-- Проверяется: `test_underpowered_comparison_still_reports_p_value_and_required_size`, `test_underpowered_significant_result_warns_effect_may_be_overestimated`, `test_not_significant_underpowered_result_has_no_overestimation_warning`.
+- Проверяется: `test_underpowered_comparison_still_reports_p_value_and_required_size`, `test_underpowered_significant_result_warns_effect_may_be_overestimated`, `test_not_significant_underpowered_result_has_no_overestimation_warning`, `test_underpowered_result_warns_against_stopping_at_the_first_significant_look`, `test_overestimation_warning_does_not_call_a_drop_an_uplift`.
 - Примечание: заменяет прежнее поведение, при котором до набора объёма p-value не показывался (`insufficient_data`). Причина — платформа для малого бизнеса, где объём из REQ-2 может набираться месяцами; значимость при этом корректна при любом N, а риск завышенной оценки эффекта честно называется. См. ADR 0003.
+
+**REQ-21.** IF в `POST /experiments` повторяется название варианта, пустое название (эксперимента или варианта) или `weight` меньше 1, THEN сервис SHALL отклонить запрос и не создавать эксперимент.
+- Дано: варианты `control` и ` control ` (пробелы по краям отбрасываются); либо название из одних пробелов; либо веса 100 и 0.
+- Когда: вызван `POST /experiments`.
+- Тогда: 400 с `detail` «must be unique» для повтора, 422 для пустого названия и нулевого веса; `GET /experiments` пуст. Эксперименты, сохранённые до этой проверки, по-прежнему читаются.
+- Проверяется: `test_duplicate_variant_names_are_rejected`, `test_blank_names_and_empty_shares_are_rejected`, `test_weights_that_do_not_sum_to_100_are_rejected`, `test_experiment_stored_before_the_checks_can_still_be_read`, `test_any_accepted_experiment_is_sound` (свойство).
+- Примечание: результаты считаются по названию варианта, поэтому повтор складывал две группы в одну, а нулевой вес отключал SRM.
+
+**REQ-22.** IF в `/variant` или `/events` передан пустой `user_id` либо `event_type` не равен `"conversion"`, THEN сервис SHALL вернуть 422 и ничего не записать.
+- Дано: существующий эксперимент и событие с опечаткой `"conversoin"`.
+- Когда: вызван `POST /events`.
+- Тогда: 422, в тексте ошибки названо допустимое значение. Раньше сервис отвечал 201, а `/results` молча не учитывал событие.
+- Проверяется: `test_blank_user_id_is_rejected`, `test_unknown_event_type_is_rejected_instead_of_being_dropped`.
+
+**REQ-23.** IF `experiment_id` записан не в точности так, как его вернул сервис (`exp_01`, `exp_+1`, `exp_1_0`), THEN сервис SHALL вернуть 404.
+- Дано: существует `exp_1`.
+- Когда: `/variant`, `/events` или `/results` вызваны с `exp_01`.
+- Тогда: 404. Раньше эксперимент находился, но пользователи записывались под строкой `exp_01` и пропадали из результатов `exp_1`.
+- Проверяется: `test_only_the_canonical_experiment_id_is_found`, `test_id_beyond_the_sqlite_integer_range_is_not_found`.
+
+**REQ-24.** IF конверсия записана раньше, чем пользователь получил вариант, THEN сервис SHALL не учитывать её в `/results`.
+- Дано: пользователь u1 совершил конверсию, а вариант получил позже.
+- Когда: запрошены `/results`.
+- Тогда: `conversions = 0`; следующая конверсия u1, уже после выдачи варианта, учитывается.
+- Проверяется: `test_conversion_before_the_assignment_does_not_count`.
+- Примечание: вариант не мог повлиять на то, что случилось до его показа.
 
 #### Пробелы по шаблонам (честно, без выдумывания)
 
@@ -262,7 +308,34 @@
 
 - `experiments`: id, name, variants (json), created_at, status
 - `assignments`: experiment_id, user_id, variant, assigned_at *(можно не хранить и пересчитывать хэшем каждый раз — обе схемы допустимы, но хранение даёт возможность аудита)*
-- `events`: id, experiment_id, user_id, event_type, created_at
+- `events`: id, experiment_id, user_id, event_type, created_at; индекс `idx_events_lookup` (experiment_id, event_type, user_id, created_at)
+
+SQLite работает в режиме WAL: чтение `/results` не блокирует запись событий.
+
+### 4.1 Ограничения данных
+
+| Поле | Ограничение | При нарушении |
+|---|---|---|
+| `name` эксперимента и варианта | не пустое; пробелы по краям отбрасываются | 422 |
+| `variants` | не меньше двух, названия не повторяются | 400 |
+| `weight` | целое от 1 до 100, сумма ровно 100 | 422 / 400 |
+| `user_id` | не пустой, сохраняется как есть (от точной строки зависит вариант) | 422 |
+| `event_type` | только `conversion` | 422 |
+| `experiment_id` | ровно `exp_N`, без ведущих нулей и знаков | 404 |
+
+Чего нет: ограничения длины строк и числа событий, защиты от повторной отправки (повтор не влияет на результат: считаются пользователи, а не события).
+
+### 4.2 Безопасность
+
+- Входа по паролю нет (решение владельца), на публичном адресе только демонстрационные данные.
+- Названия вводит пользователь: дашборд показывает их только как текст, страница отдаётся с `Content-Security-Policy` и `X-Robots-Tag: noindex` (REQ-20).
+- SQL — только с параметрами. `user_id` может оказаться персональными данными: продукт должен присылать внутренний идентификатор, а не почту или телефон.
+- Модель угроз и сознательные пробелы — `docs/security.md`.
+
+### 4.3 Известные ограничения статистики
+
+- При неравном сплите (90/10) `required_users_per_group` считается как для равных групп, то есть завышен: платформа попросит больше данных, чем нужно, но не объявит «достаточно» слишком рано.
+- Подглядывание только названо в предупреждении; честное решение — последовательное тестирование (ADR 0003).
 
 ## 5. Алгоритм бакетинга
 
@@ -275,7 +348,7 @@ bucket = hash(user_id + ":" + experiment_id) % 100
 ## 6. Что нужно доказать машиной (требование на оценку 10)
 
 1. **Устойчивость бакетинга.** Тест: для фиксированного `(user_id, experiment_id)` вызвать `/variant` 100+ раз — все ответы совпадают. Дополнительно: для 10 000 разных `user_id` реальное распределение по вариантам совпадает с заданными `weight` с разумной погрешностью.
-2. **Корректность статзначимости.** Тест: сгенерировать данные с известным сдвигом конверсии → результат функции значимости сравнивается с эталонным расчётом (например, `scipy.stats.proportions_ztest`) → должны совпадать в пределах точности.
+2. **Корректность статзначимости.** Тест: сгенерировать данные с известным сдвигом конверсии → результат функции значимости сравнивается с эталонным расчётом (например, `statsmodels.stats.proportion.proportions_ztest`) → должны совпадать в пределах точности.
 3. *(бонус)* **Детектор SRM** (sample ratio mismatch). Тест: подложить данные, где фактическое разделение статистически отличается от заданного (например, реально 60/40 вместо 50/50) → детектор обязан это заметить (хи-квадрат тест на соответствие пропорций).
 
 ## 7. Скрипт-имитатор продукта

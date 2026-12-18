@@ -12,6 +12,7 @@
   --warn: light-dark(#8a5a00, #e8b959);
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; } /* `display` of .button must not win over the attribute */
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
 header, main { max-width: 860px; margin: 0 auto; padding: 20px; }
 header { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
@@ -29,10 +30,11 @@ button:disabled { opacity: .5; cursor: default; }
 .muted { color: var(--muted); }
 .scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); }
-th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; min-width: 8rem; }
 tr:last-child td { border-bottom: 0; }
 th { font-size: .875rem; font-weight: 600; color: var(--muted); }
-.number { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.number { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 0; }
+.nowrap { white-space: nowrap; }
 .verdict, .notice { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 18px; margin: 12px 0; }
 .verdict strong { display: block; font-size: 1.15rem; overflow-wrap: anywhere; }
 .verdict p { margin: 6px 0 0; }
@@ -44,5 +46,7 @@ label { display: block; font-weight: 600; margin-bottom: 4px; }
 input { width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; }
 .variant { display: grid; grid-template-columns: 1fr 110px auto; gap: 10px; align-items: end; margin-bottom: 12px; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0; }
-pre { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px; font-size: .875rem; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px; font-size: .875rem; }
+summary { cursor: pointer; }
+details { margin: 16px 0; }
 @media (max-width: 520px) { .variant { grid-template-columns: 1fr 84px; } .variant button { grid-column: 1 / -1; } }
