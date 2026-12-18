@@ -522,3 +522,40 @@ def test_min_detectable_effect_null_is_explained_when_too_few_users_for_any_upli
 
     assert comparison["min_detectable_effect"] is None
     assert any("minimum detectable effect" in w for w in comparison["warnings"])
+
+
+def test_control_with_users_but_zero_conversions_is_insufficient_data():
+    # REQ-6: 0% baseline - the relative effect and MDE are undefined, so no
+    # test is run even though both groups have users.
+    control = {"name": "control", "users": 100, "conversions": 0, "conversion_rate": 0.0}
+    treatment = {"name": "treatment", "users": 100, "conversions": 10, "conversion_rate": 0.10}
+    comparison = _compare(control, treatment)
+
+    assert comparison["status"] == "insufficient_data"
+    assert comparison.get("required_users_per_group") is None
+    assert comparison.get("p_value") is None
+    assert any("the control variant has 0 observed conversions" in w for w in comparison["warnings"])
+    assert not any("proceeding with the test anyway" in w for w in comparison["warnings"])
+    assert "Not enough data to compare 'treatment' with 'control' yet" in comparison["summary"]
+
+
+@pytest.mark.parametrize("treatment_users", [100, 0])
+def test_control_with_full_conversion_is_insufficient_data_with_correct_reason(treatment_users):
+    # REQ-6: 100% baseline - no uplift is possible, so the target effect is
+    # undefined. The reason must name the saturated baseline, never "0
+    # observed conversions" (the old else-branch did that whenever the
+    # control had users).
+    control = {"name": "control", "users": 100, "conversions": 100, "conversion_rate": 1.0}
+    treatment = {
+        "name": "treatment",
+        "users": treatment_users,
+        "conversions": treatment_users // 2,
+        "conversion_rate": 0.5 if treatment_users else 0.0,
+    }
+    comparison = _compare(control, treatment)
+
+    assert comparison["status"] == "insufficient_data"
+    assert comparison.get("required_users_per_group") is None
+    assert comparison.get("p_value") is None
+    assert not any("0 observed conversions" in w for w in comparison["warnings"])
+    assert any("100%" in w for w in comparison["warnings"])

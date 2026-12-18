@@ -194,18 +194,19 @@ def _compare_to_control(
         "control": control["name"],
     }
 
-    if control_users == 0 or treatment_users == 0:
-        required_n = required_sample_size_per_group(control["conversion_rate"]) if control_users else None
+    # REQ-6: None when the control's baseline is undefined (no users, 0
+    # conversions) or saturated (100% conversion) - no test is run then.
+    required_n = required_sample_size_per_group(control["conversion_rate"]) if control_users else None
+
+    if control_users == 0 or treatment_users == 0 or required_n is None:
         if required_n is None:
-            reason = (
-                "the control variant has no observed users yet"
-                if control_users == 0
-                else "the control variant has 0 observed conversions"
-            )
-            warnings.append(
-                f"Cannot estimate the required sample size yet: {reason}, so the target "
-                "effect size is undefined."
-            )
+            if control_users == 0:
+                reason = "the control variant has no observed users yet, so the target effect size is undefined"
+            elif control_conv == 0:
+                reason = "the control variant has 0 observed conversions, so the target effect size is undefined"
+            else:
+                reason = "the control variant already converts 100% of its users, so no uplift is possible"
+            warnings.append(f"Cannot estimate the required sample size yet: {reason}.")
         if treatment_users == 0:
             warnings.append(
                 f"'{treatment['name']}' has no observed users yet, so it cannot be compared "
@@ -232,14 +233,7 @@ def _compare_to_control(
             "warnings": warnings,
         }
 
-    required_n = required_sample_size_per_group(control["conversion_rate"])
-    underpowered = required_n is not None and (control_users < required_n or treatment_users < required_n)
-
-    if required_n is None:
-        warnings.append(
-            "Could not estimate the required sample size because the control "
-            "variant has 0 observed conversions; proceeding with the test anyway."
-        )
+    underpowered = control_users < required_n or treatment_users < required_n
 
     use_fisher = should_use_fisher(control_conv, control_users, treatment_conv, treatment_users)
     if use_fisher:
@@ -252,7 +246,7 @@ def _compare_to_control(
     lower, upper = wald_confidence_interval(control_conv, control_users, treatment_conv, treatment_users)
 
     mde = min_detectable_effect(control["conversion_rate"], min(control_users, treatment_users))
-    if mde is None and required_n is not None:
+    if mde is None:
         warnings.append(
             "Cannot estimate the minimum detectable effect yet: too few users to reliably "
             "detect even an uplift to 100% conversion."
