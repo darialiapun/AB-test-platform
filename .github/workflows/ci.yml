@@ -1,0 +1,31 @@
+# The same gate as `make check` locally: ruff, mypy --strict, the test suite.
+# The perf test and mutmut are deliberately left out (see AGENTS.md, «Проверки»).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: make install-dev
+      - run: make lint
+      - run: make typecheck
+      - run: make test
