@@ -52,6 +52,8 @@ class ComparisonResult(BaseModel):
     variant: str
     control: str
     status: str
+    summary: str
+    min_detectable_effect: Optional[float] = None
     method: Optional[str] = None
     p_value: Optional[float] = None
     adjusted_p_value: Optional[float] = None

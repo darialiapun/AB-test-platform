@@ -6,27 +6,57 @@ from scipy.stats import fisher_exact, norm
 
 ALPHA = 0.05
 POWER = 0.80
-RELATIVE_MDE = 0.10
+RELATIVE_MDE = 0.20
 MIN_CELL_COUNT = 5
 MIN_ELAPSED_DAYS_FOR_RATE_ESTIMATE = 1 / 24  # 1 hour
+
+# Statuses of comparisons for which a test was actually run (have a p-value).
+TESTED_STATUSES = ("ok", "underpowered")
+
+OVERESTIMATED_EFFECT_WARNING = (
+    "The difference is statistically significant, but the sample is still smaller than "
+    "the required size, so the observed effect size is likely overestimated: the real "
+    "uplift is probably smaller than what you see now."
+)
 
 _Z_ALPHA = norm.ppf(1 - ALPHA / 2)
 _Z_BETA = norm.ppf(POWER)
 
 
-def required_sample_size_per_group(baseline_rate: float) -> Optional[int]:
+def required_sample_size_per_group(baseline_rate: float, relative_mde: float = RELATIVE_MDE) -> Optional[int]:
     """Required users per group (power=0.8, alpha=0.05, two-sided) to detect a
-    RELATIVE_MDE relative uplift over baseline_rate. None if not estimable
+    relative_mde relative uplift over baseline_rate. None if not estimable
     (baseline_rate is 0, so the target effect size is undefined)."""
     if baseline_rate <= 0:
         return None
-    target_rate = min(baseline_rate * (1 + RELATIVE_MDE), 1.0)
+    target_rate = min(baseline_rate * (1 + relative_mde), 1.0)
     effect = target_rate - baseline_rate
     if effect <= 0:
         return None
     variance = baseline_rate * (1 - baseline_rate) + target_rate * (1 - target_rate)
     n = ((_Z_ALPHA + _Z_BETA) ** 2 * variance) / (effect ** 2)
     return int(math.ceil(n))
+
+
+def min_detectable_effect(baseline_rate: float, users_per_group: int) -> Optional[float]:
+    """Smallest relative uplift over baseline_rate that users_per_group users
+    in each group can detect (same power/alpha as the sample-size gate): the
+    inverse of required_sample_size_per_group. None if baseline_rate is 0, a
+    group is empty, or even an uplift to 100% conversion is not detectable."""
+    if baseline_rate <= 0 or baseline_rate >= 1 or users_per_group <= 0:
+        return None
+    max_mde = 1 / baseline_rate - 1  # uplift that takes the target rate to 100%
+    if required_sample_size_per_group(baseline_rate, max_mde) > users_per_group:
+        return None
+    low, high = 0.0, max_mde  # invariant: high is detectable, low is not
+    for _ in range(60):
+        mid = (low + high) / 2
+        required = required_sample_size_per_group(baseline_rate, mid)
+        if required is not None and required <= users_per_group:
+            high = mid
+        else:
+            low = mid
+    return high
 
 
 def should_use_fisher(x1: int, n1: int, x2: int, n2: int) -> bool:
@@ -128,12 +158,22 @@ def compute_significance(
             )
         )
 
-    ok_indices = [i for i, c in enumerate(comparisons) if c["status"] == "ok"]
-    ok_pvalues = [comparisons[i]["p_value"] for i in ok_indices]
-    adjusted = benjamini_hochberg(ok_pvalues)
-    for i, adj_p in zip(ok_indices, adjusted):
-        comparisons[i]["adjusted_p_value"] = adj_p
-        comparisons[i]["significant"] = bool(adj_p < ALPHA)
+    # BH family: every comparison that actually ran a test (see REQ-10).
+    tested_indices = [i for i, c in enumerate(comparisons) if c["status"] in TESTED_STATUSES]
+    tested_pvalues = [comparisons[i]["p_value"] for i in tested_indices]
+    adjusted = benjamini_hochberg(tested_pvalues)
+    for i, adj_p in zip(tested_indices, adjusted):
+        comparison = comparisons[i]
+        comparison["adjusted_p_value"] = adj_p
+        comparison["significant"] = bool(adj_p < ALPHA)
+        if comparison["status"] == "underpowered" and comparison["significant"]:
+            comparison["warnings"].append(OVERESTIMATED_EFFECT_WARNING)
+
+    variants_by_name = {v["name"]: v for v in variant_results}
+    for comparison in comparisons:
+        comparison["summary"] = _summary(
+            comparison, variants_by_name[comparison["control"]], variants_by_name[comparison["variant"]]
+        )
 
     return {
         "alpha": ALPHA,
@@ -166,6 +206,11 @@ def _compare_to_control(
                 f"Cannot estimate the required sample size yet: {reason}, so the target "
                 "effect size is undefined."
             )
+        if treatment_users == 0:
+            warnings.append(
+                f"'{treatment['name']}' has no observed users yet, so it cannot be compared "
+                "with the control."
+            )
         days_needed, days_warning = _estimated_days_needed(
             required_n,
             control["name"],
@@ -180,6 +225,7 @@ def _compare_to_control(
         return {
             **base,
             "status": "insufficient_data",
+            "min_detectable_effect": None,
             "required_users_per_group": required_n,
             "additional_users_needed": _additional_needed(required_n, control_users, treatment_users),
             "estimated_days_needed": days_needed,
@@ -187,26 +233,7 @@ def _compare_to_control(
         }
 
     required_n = required_sample_size_per_group(control["conversion_rate"])
-    if required_n is not None and (control_users < required_n or treatment_users < required_n):
-        days_needed, days_warning = _estimated_days_needed(
-            required_n,
-            control["name"],
-            control_users,
-            treatment["name"],
-            treatment_users,
-            control_rate_per_day,
-            treatment_rate_per_day,
-        )
-        if days_warning:
-            warnings.append(days_warning)
-        return {
-            **base,
-            "status": "insufficient_data",
-            "required_users_per_group": required_n,
-            "additional_users_needed": _additional_needed(required_n, control_users, treatment_users),
-            "estimated_days_needed": days_needed,
-            "warnings": warnings,
-        }
+    underpowered = required_n is not None and (control_users < required_n or treatment_users < required_n)
 
     if required_n is None:
         warnings.append(
@@ -224,14 +251,76 @@ def _compare_to_control(
 
     lower, upper = wald_confidence_interval(control_conv, control_users, treatment_conv, treatment_users)
 
-    return {
+    mde = min_detectable_effect(control["conversion_rate"], min(control_users, treatment_users))
+    if mde is None and required_n is not None:
+        warnings.append(
+            "Cannot estimate the minimum detectable effect yet: too few users to reliably "
+            "detect even an uplift to 100% conversion."
+        )
+
+    result = {
         **base,
         "status": "ok",
+        "min_detectable_effect": mde,
         "method": method,
         "p_value": p_value,
         "confidence_interval": {"lower": lower, "upper": upper},
         "warnings": warnings,
     }
+
+    if underpowered:
+        days_needed, days_warning = _estimated_days_needed(
+            required_n,
+            control["name"],
+            control_users,
+            treatment["name"],
+            treatment_users,
+            control_rate_per_day,
+            treatment_rate_per_day,
+        )
+        if days_warning:
+            warnings.append(days_warning)
+        result.update(
+            status="underpowered",
+            required_users_per_group=required_n,
+            additional_users_needed=_additional_needed(required_n, control_users, treatment_users),
+            estimated_days_needed=days_needed,
+        )
+
+    return result
+
+
+def _summary(comparison: dict, control: dict, treatment: dict) -> str:
+    """One plain-language sentence for an experiment owner who is not a
+    statistician. Details and caveats stay in the structured fields."""
+    c_name, t_name = control["name"], treatment["name"]
+    if comparison["status"] not in TESTED_STATUSES:
+        return f"Not enough data to compare '{t_name}' with '{c_name}' yet: see warnings."
+
+    if comparison["significant"]:
+        direction = "better" if treatment["conversion_rate"] > control["conversion_rate"] else "worse"
+        if control["conversion_rate"] > 0:
+            relative = (treatment["conversion_rate"] - control["conversion_rate"]) / control["conversion_rate"]
+            size = f"{relative * 100:+.0f}%"
+        else:
+            diff_pp = (treatment["conversion_rate"] - control["conversion_rate"]) * 100
+            size = f"{diff_pp:+.1f} percentage points"
+        text = (
+            f"'{t_name}' converts {direction} than '{c_name}' ({size}), and the difference is "
+            "statistically significant."
+        )
+        if comparison["status"] == "underpowered":
+            text += " The sample is still small, so the real effect is probably smaller than observed."
+        return text
+
+    text = f"No statistically significant difference between '{t_name}' and '{c_name}' yet."
+    mde = comparison["min_detectable_effect"]
+    if mde is not None:
+        text += f" With the current data only an uplift of +{round(mde * 100)}% or more would be noticed."
+    days = comparison.get("estimated_days_needed")
+    if comparison["status"] == "underpowered" and days is not None:
+        text += f" Keep the test running about {math.ceil(days)} more days to reach the required size."
+    return text
 
 
 def _additional_needed(required_n: Optional[int], control_users: int, treatment_users: int) -> Optional[int]:

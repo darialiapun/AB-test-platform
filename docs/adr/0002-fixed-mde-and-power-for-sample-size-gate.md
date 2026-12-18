@@ -2,7 +2,7 @@
 
 Before computing a p-value, the service gates on whether each group has reached a required sample size, so it can report "insufficient data" instead of a falsely confident result. That required size depends on an assumed minimum detectable effect (MDE) and statistical power — numbers the brief never specifies, only that alpha is fixed at 0.05. We fixed **relative MDE = 10%** of the control's observed conversion rate and **power = 0.80**, matching the project's existing pattern of hard-coding a single fixed statistical parameter (alpha) rather than making it configurable for v1.
 
-**Status**: accepted
+**Status**: superseded by [ADR 0003](0003-platform-chosen-mde-20-and-underpowered-results.md)
 
 ## Considered Options
 

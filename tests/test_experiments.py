@@ -28,3 +28,13 @@ def test_create_experiment_rejects_fewer_than_two_variants():
         assert "variant" in response.json()["detail"].lower()
     finally:
         os.remove(db_path)
+
+
+def test_health_endpoint_returns_ok():
+    client, db_path = make_client()
+    try:
+        response = client.get("/health")
+        assert response.status_code == 200
+        assert response.json() == {"status": "ok"}
+    finally:
+        os.remove(db_path)
