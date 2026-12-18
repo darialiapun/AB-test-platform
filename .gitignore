@@ -5,5 +5,9 @@ venv/
 *.db
 .DS_Store
 .agents/
-.claude/
-skills-lock.json
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/ears-tdd-requirement/
+!.claude/agents/
+.env
