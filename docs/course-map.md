@@ -26,8 +26,8 @@
 - **CI** (GitHub Actions) на каждый push и pull request: `make lint`, `make typecheck`, `make test`, `make mi`, `make security`, `make docker-smoke`.
 - **Защита `main`** (ruleset на GitHub): нельзя удалить ветку и переписать историю, слить можно только с зелёной обязательной проверкой `check` на свежей версии `main`.
 - **Docker**: `make docker-run` — сервис в контейнере не от root, база в томе `/data`.
+- **Публичный деплой** на Railway: https://ab-test-platform-production.up.railway.app (`docs/deploy.md`).
 
 ## Что не сделано
 
-- **Публичный деплой** (Render/Railway из `spec.md` §2) — нужен аккаунт владельца.
-- **Аутентификация и rate limiting** — сервис рассчитан на локальный запуск одним владельцем (`docs/security.md`).
+- **Аутентификация и rate limiting** — сервис рассчитан на одного владельца; публичная версия открыта всем и хранит только демонстрационные данные (`docs/security.md`).

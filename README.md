@@ -2,6 +2,8 @@
 
 An A/B testing service: deterministic assignment of users to experiment variants, event collection, and statistical significance testing of the results.
 
+**Live demo:** https://ab-test-platform-production.up.railway.app (no password — demo data only)
+
 ## Overview
 
 An experiment owner (product manager / analyst / project owner) wants to test a hypothesis ("variant B performs better than variant A"). The service covers the full cycle: create an experiment → deterministically assign a variant to each user → record events → calculate conversion and the statistical significance of the difference between variants, with explicit warnings wherever there is not enough data for a reliable conclusion.
@@ -107,7 +109,7 @@ FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · ruff · myp
 
 ## Status
 
-The backend works: experiment creation, bucketing, events, conversion, statistical significance (z-test/Fisher + Wald CI + BH correction), optional SRM check, and a dashboard. No public deployment yet — runs locally via `make run` or as a Docker container (`make docker-run`).
+The backend works: experiment creation, bucketing, events, conversion, statistical significance (z-test/Fisher + Wald CI + BH correction), optional SRM check, and a dashboard. Deployed on Railway: https://ab-test-platform-production.up.railway.app. Also runs locally via `make run` or as a Docker container (`make docker-run`).
 
 
 
@@ -219,4 +221,4 @@ FastAPI · SQLite · scipy · statsmodels · pytest · Hypothesis · ruff · myp
 
 ## Статус
 
-Бэкенд рабочий: создание эксперимента, бакетинг, события, конверсия, статзначимость (z-test/Фишер + Wald CI + BH-поправка), опциональная SRM-проверка. Есть дашборд. Публичного деплоя пока нет — запуск локально через `make run` или в Docker-контейнере (`make docker-run`).
+Бэкенд рабочий: создание эксперимента, бакетинг, события, конверсия, статзначимость (z-test/Фишер + Wald CI + BH-поправка), опциональная SRM-проверка. Есть дашборд. Сервис опубликован на Railway: https://ab-test-platform-production.up.railway.app (без пароля, только демонстрационные данные). Локальный запуск — через `make run` или в Docker-контейнере (`make docker-run`).
